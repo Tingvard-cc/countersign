@@ -25,7 +25,7 @@ const http    = require("http");
 const https   = require("https");
 const { buildPackage, buildBatch, chainState, hotCredential } = require("./votepackage");
 const ns = require("./nativescript");
-const { buildVoteTransaction, parseWitness, verifySignature, assemble, evaluate, inputsUnspent, submitTx } = require("./votetx");
+const { buildVoteTransaction, parseWitness, verifySignature, assemble, evaluate, inputsUnspent, submitTx, txOnChain, txInputs } = require("./votetx");
 const { loadWallet } = require("./feewallet");
 const { settings: SETTINGS, txUrl } = require("./settings");
 const NAME = SETTINGS.name;
@@ -356,11 +356,28 @@ async function enough(v) {
 const moreNeeded = v => v.script ? "More signers needed." : `${need(v) - v.claims.length} more needed.`;
 const firstN = n => n === 1 ? "The first" : `The first ${n}`;   // "The first to click" / "The first 2 to click"
 
+// ── Never the same vote twice ──
+// Every submitted transaction is remembered (data/submitted.json) until its inputs are spent. While they are
+// unspent it may still reach the chain, so any new vote transaction spends the same inputs: the two conflict and
+// at most one is ever accepted. Once they are spent, either it was accepted or something conflicting was.
+const SUBMITS_FILE = path.join(BASE, "submitted.json");
+const loadSubmits = () => { try { return JSON.parse(fs.readFileSync(SUBMITS_FILE, "utf-8")); } catch { return []; } };
+const saveSubmits = l => fs.writeFileSync(SUBMITS_FILE, JSON.stringify(l, null, 2));
+async function openSubmits() {                       // the remembered transactions that could still be accepted
+  const list = loadSubmits();
+  if (!list.length) return [];
+  const open = [];
+  for (const x of list) if ((await inputsUnspent(x.txCbor)).ok && !(await txOnChain(x.txId))) open.push(x);
+  if (open.length !== list.length) saveSubmits(open);
+  return open;
+}
+
 // Build body.json for those who claimed. The fee is paid by the tool's wallet.
 async function buildForClaims(v) {
   const hotHex = (await hotCredential()).hex;
   const signers = v.script ? v.claims.map(c => c.keyHash) : v.claims.slice(0, need(v)).map(c => c.keyHash);
-  const t = await buildVoteTransaction({ votes: v.votes, adminAddress: wallet().address, hotHex, signerSets: [signers] });
+  const mustSpend = [...new Set((await openSubmits()).flatMap(x => x.inputs))];
+  const t = await buildVoteTransaction({ votes: v.votes, adminAddress: wallet().address, hotHex, signerSets: [signers], mustSpend });
   if (!t.checks.every(c => c[1])) throw new Error("A safety check failed; nothing was built.");
   const x = t.variants[0];
   v.tx = { signers, txId: x.txId, txCbor: x.txCbor, fee: x.fee, checks: t.checks, builtAt: new Date().toISOString() };
@@ -981,6 +998,15 @@ http.createServer(async (req, res) => {
     try {
       let v = loadVote();
 
+      if (req.method === "GET" && op === "status" && v && !v.submitted && (v.attempts || []).length) {
+        // A vote whose answer was lost may have arrived since: notice it here.
+        const hit = await (async () => { for (const a of v.attempts) if (await txOnChain(a.txId)) return a.txId; return null; })();
+        if (hit) await serial(async () => {
+          const cur = loadVote();
+          if (cur && !cur.submitted) { cur.submitted = { txHash: hit, at: new Date().toISOString(), by: "chain" }; saveVote(cur); v = cur;
+            discord(`🚀 **${NAME}'s vote is on-chain**:\n${voteList(cur)}\n${txUrl(hit)}`); }
+        });
+      }
       if (req.method === "GET" && op === "status") {
         json(res, 200, { ...voteView(v, me), wallet: { address: wallet().address, balance: await walletBalance() },
           namesConfigured: Object.keys(signerMap()).length > 0 });
@@ -1060,19 +1086,39 @@ http.createServer(async (req, res) => {
       if (op === "submit") {
         const view = voteView(v, me);
         if (!view.ready) { json(res, 400, { error: "All signatures are needed first." }); return; }
+        const done = async (txHash, note) => {           // record the vote as cast and tell everyone
+          v.submitted = { txHash, at: new Date().toISOString(), by: me };
+          saveVote(v);
+          json(res, 200, { ...voteView(v, me), ...(note ? { note } : {}) });
+          discord(`🚀 **${NAME}'s vote is submitted** by ${memberName(me)}:\n${voteList(v)}\n${txUrl(txHash)}`);
+          warnIfLow();
+        };
+        // Submitted before (a timeout, an error after the node took it)? If it is on-chain, it is done.
+        for (const id of new Set([v.tx.txId, ...(v.attempts || []).map(a => a.txId)]))
+          if ((v.attempts || []).length && await txOnChain(id)) { await done(id, "This vote was already accepted on-chain; it was not sent again."); return; }
         const unspent = await inputsUnspent(v.tx.txCbor);
-        if (!unspent.ok) { json(res, 409, { error: "The chain has moved on (an input was spent). Step back and claim again to rebuild body.json." }); return; }
+        if (!unspent.ok) { json(res, 409, { error: "An input of this transaction is already spent, and it is not on-chain itself. Check the explorer for a vote by " + NAME + " first; if there is none, step back and claim again to rebuild body.json." }); return; }
         const ws = v.witnesses.filter(x => x.txId === v.tx.txId)
           .map(x => ({ vkey: Buffer.from(x.vkey, "hex"), sig: Buffer.from(x.sig, "hex"), keyHash: x.keyHash }));
         ws.push(wallet().witness(v.tx.txId));
         const signed = assemble(v.tx.txCbor, ws);
         if (SETTINGS.credential.type === "credential-manager") await evaluate(signed);   // the Plutus scripts must still pass with everything in place
-        const txHash = await submitTx(signed);
-        v.submitted = { txHash, at: new Date().toISOString(), by: me };
+        // Remember it before sending: from here on it may reach the chain whatever answer comes back.
+        v.attempts = [...(v.attempts || []), { txId: v.tx.txId, at: new Date().toISOString(), by: me }];
         saveVote(v);
-        json(res, 200, voteView(v, me));
-        discord(`🚀 **${NAME}'s vote is submitted** by ${memberName(me)}:\n${voteList(v)}\n${txUrl(txHash)}`);
-        warnIfLow();
+        saveSubmits([...loadSubmits().filter(x => x.txId !== v.tx.txId), { txId: v.tx.txId, inputs: txInputs(v.tx.txCbor), txCbor: v.tx.txCbor, at: new Date().toISOString() }]);
+        let txHash;
+        try { txHash = await submitTx(signed); }
+        catch (e) {
+          for (let i = 0; i < 6; i++) {                 // the node may have taken it even though the answer failed
+            await new Promise(r => setTimeout(r, 5000));
+            if (await txOnChain(v.tx.txId)) { await done(v.tx.txId, "The answer from the network failed, but the vote is on-chain."); return; }
+          }
+          throw new Error(`${e.message}\n\nThe vote is not on-chain yet. If it arrives later, Countersign will see it. `
+            + "Clicking Submit again is safe: it checks the chain first, and the same transaction can never be cast twice. "
+            + "If you rebuild body.json instead, the new transaction spends the same input, so only one of them can be accepted.");
+        }
+        await done(txHash);
         return;
       }
       if (op === "cancel") {

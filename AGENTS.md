@@ -191,7 +191,7 @@ The user sends it **5 ada or more in one payment**. Fees come from one output: 5
 ## Before the first real vote: tell the user
 
 - **Every signer checks `body.json` offline before signing:** the voter, each action ID, each vote, and each anchor's URL and hash against the rationale they reviewed. See "Check before you sign" in the README. This check is what keeps a compromised server from getting a different vote signed.
-- **If Submit errors or times out, check an explorer before retrying,** or the vote may be cast twice and paid twice.
+- **If Submit errors or times out, clicking Submit again is safe.** Countersign checks the chain first, and a rebuilt transaction always conflicts with one that may still arrive, so a vote can't be cast or paid twice.
 - Single-key and native-script members: Countersign has been tested for these only on a local test network so far. Suggest a supervised first vote.
 
 ## Troubleshooting

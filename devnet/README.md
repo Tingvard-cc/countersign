@@ -62,3 +62,13 @@ cc-sign -t body.json -k example-certificates/children/child-7/child-7.private -o
 
 Upload the `.witness` in the cast panel. Time on the devnet follows the wall clock (one epoch is one day);
 `sandbox next-epoch` (with `CARDANO_NODE_SOCKET_PATH=devnet/state/node/node.socket`) moves it on.
+
+## Testing failed submits
+
+A file `devnet/state/node/submit-mode` changes how the next submit behaves (it applies once, then is removed):
+- `drop`: the transaction goes through, but the answer is a timeout, as when a connection drops after the node accepted it.
+- `refuse`: nothing is submitted and an error comes back.
+
+Countersign should record a dropped answer as cast (it checks the chain), and after a refusal it should let you submit
+again or rebuild without any risk of a second vote. `sandbox proposal create --type info --title "…"` makes fresh
+actions to test with.

@@ -194,12 +194,22 @@ def get(path, qs):
 
 def post(path, body, raw):
     if path == "/submittx":
+        # Test switch: a file state/node/submit-mode holding "drop" (the transaction goes through, the answer is lost)
+        # or "refuse" (nothing is submitted). It applies to the next submit only.
+        flag = os.path.join(STATE, "submit-mode")
+        mode = open(flag).read().strip() if os.path.exists(flag) else ""
+        if mode:
+            os.remove(flag)
+        if mode == "refuse":
+            return 500, json.dumps({"error": "refused (devnet test switch)"})
         t = decode_tx(raw)
         from ccsim.ledger import submit
         with LOCK, node() as n:
             n.sync()
             txid = submit(n, t, raw)
         save_cbor(txid, raw)
+        if mode == "drop":
+            return 504, json.dumps({"error": "gateway timeout (devnet test switch; the transaction was submitted)"})
         return 202, json.dumps(txid)
     if path == "/ogmios":
         if body.get("method") != "evaluateTransaction":
@@ -240,6 +250,13 @@ def post(path, body, raw):
                 if h in want:
                     found[h] = {"script_hash": h, "type": f"plutusV{ps.version}", "value": None, "bytes": ps.bytes.hex()}
         return 200, json.dumps(list(found.values()))
+    if path == "/tx_status":                         # on-chain = recorded by the ledger; num_confirmations null otherwise
+        tip_slot = max((r["slot"] for r in s["txs"]), default=0)
+        out = []
+        for h in body.get("_tx_hashes", []):
+            rec = next((t for t in s["txs"] if t["txid"] == h), None)
+            out.append({"tx_hash": h, "num_confirmations": None if rec is None else 1 + tip_slot - rec["slot"]})
+        return 200, json.dumps(out)
     if path == "/tx_info":
         txs = known_txs()
         out = []

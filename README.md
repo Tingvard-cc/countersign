@@ -165,7 +165,7 @@ The tool's address and balance are shown in the vote panel. Top it up with at le
 ## Before your first real vote
 
 - **Try it on preprod** if your organisation has a test committee seat there. Otherwise, make your first mainnet vote a supervised one, with everyone doing the [check before signing](#check-before-you-sign) together.
-- **If Submit reports an error or times out, check the explorer before trying again.** The network may have accepted the vote even though the tool didn't get the answer. A second attempt would cast the vote again and pay a second fee.
+- **If Submit reports an error or times out, just click Submit again.** Countersign first checks whether the vote already reached the chain, and records it as cast if so. It also notices a vote that arrives later. A vote can't be cast twice: retrying sends the same transaction, and if `body.json` is rebuilt, the new transaction spends the same input as the one that may still be on its way, so the ledger accepts only one of them.
 - Native scripts with time limits: the transaction is only valid until the script's next "before" slot. Sign and submit within that window.
 
 ## Testing without a real seat

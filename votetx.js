@@ -282,7 +282,10 @@ async function buildNftVoteTransaction({ votes, adminAddress, hotHex, signerSets
 //   witnesses   the native script (key 1) for a script voter; signatures are added when assembling
 // The body does not name the signers, so one transaction serves any set that satisfies the credential;
 // only the fee depends on how many sign.
-async function buildSimpleVoteTransaction({ votes, adminAddress, hotHex, signerSets }) {
+// mustSpend: inputs of a vote transaction submitted earlier that may still reach the chain ("txhash#ix").
+// Spending them again makes the two transactions conflict, so at most one of them can ever be accepted.
+// (A credential-manager vote needs no such list: every vote spends the hot NFT's UTxO, so two always conflict.)
+async function buildSimpleVoteTransaction({ votes, adminAddress, hotHex, signerSets, mustSpend }) {
   const type = SETTINGS.credential.type;
   const script = type === "native-script" ? SETTINGS.credential.script : null;
   const group = await votingGroup();                       // checks the credential against the chain
@@ -290,10 +293,15 @@ async function buildSimpleVoteTransaction({ votes, adminAddress, hotHex, signerS
   const [p] = await koios(`/epoch_params?_epoch_no=${tip.epoch_no}`);
   const { lower, upper } = script ? ns.validity(script, Number(tip.abs_slot)) : { lower: null, upper: null };
 
-  const payU = (await koios("/address_utxos", { _addresses: [adminAddress], _extended: true }))
+  const adaOnly = (await koios("/address_utxos", { _addresses: [adminAddress], _extended: true }))
     .filter(u => !(u.asset_list || []).length && !u.reference_script && !u.inline_datum && !u.datum_hash)
-    .sort((a, b) => Number(b.value) - Number(a.value))[0];
-  if (!payU) throw new Error("The fee address has no ada-only UTxO to pay the fee.");
+    .sort((a, b) => Number(b.value) - Number(a.value));
+  const ref = u => `${u.tx_hash}#${u.tx_index}`;
+  let payUs = (mustSpend || []).length ? adaOnly.filter(u => mustSpend.includes(ref(u))) : [];
+  if (!payUs.length) payUs = adaOnly.slice(0, 1);
+  payUs.sort((a, b) => cmpBuf(Buffer.from(a.tx_hash, "hex"), Buffer.from(b.tx_hash, "hex")) || a.tx_index - b.tx_index);
+  if (!payUs.length) throw new Error("The fee address has no ada-only UTxO to pay the fee.");
+  const payU = { value: String(payUs.reduce((t, u) => t + BigInt(u.value), 0n)) };          // what the inputs hold together
   if (Number(payU.value) < 3000000) throw new Error("The fee address's largest ada-only UTxO has less than 3 ada.");
 
   const sorted = [...votes].sort((a, b) => cmpBuf(Buffer.from(a.txId, "hex"), Buffer.from(b.txId, "hex")) || a.index - b.index);
@@ -304,7 +312,7 @@ async function buildSimpleVoteTransaction({ votes, adminAddress, hotHex, signerS
     const change = BigInt(payU.value) - BigInt(fee);
     if (change < 1000000n) throw new Error("The fee UTxO is too small to pay the fee and leave change.");
     const body = new CMap([
-      [0, set([input(payU.tx_hash, payU.tx_index)])],
+      [0, set(payUs.map(u => input(u.tx_hash, u.tx_index)))],
       [1, [[bech32Bytes(adminAddress), change]]],
       [2, BigInt(fee)],
       ...(upper !== null ? [[3, BigInt(upper)]] : []),
@@ -342,7 +350,7 @@ async function buildSimpleVoteTransaction({ votes, adminAddress, hotHex, signerS
       outs.length === 1 && outs[0].value[0].value.equals(bech32Bytes(adminAddress)) && BigInt(outs[0].value[1].value) === BigInt(payU.value) - BigInt(variants[0].fee)],
     ...(script ? [["The signers satisfy the script" + (lower !== null || upper !== null ? " within the validity interval" : ""), true]] : []),
   ];
-  return { variants, group, checks, payFrom: `${payU.tx_hash}#${payU.tx_index}`, epoch: tip.epoch_no,
+  return { variants, group, checks, payFrom: payUs.map(ref).join(", "), epoch: tip.epoch_no,
            validity: { lower, upper } };
 }
 
@@ -407,6 +415,21 @@ async function inputsUnspent(txCborHex) {
 }
 
 // Submit a signed transaction through Koios. Returns the transaction ID.
+// Whether a transaction is on-chain (Koios tx_status: num_confirmations is null for an unknown transaction).
+async function txOnChain(txId) {
+  try {
+    const [row] = await koios("/tx_status", { _tx_hashes: [txId] });
+    return !!row && row.num_confirmations !== null && row.num_confirmations !== undefined;
+  } catch { return false; }
+}
+
+// The inputs a transaction spends ("txhash#ix"), collateral included.
+function txInputs(txCborHex) {
+  const body = dec(Buffer.from(txCborHex, "hex")).value[0];
+  return [0, 13].map(k => mapGet(body, k)).filter(Boolean).flatMap(x => untag(x).value)
+    .map(i => `${i.value[0].value.toString("hex")}#${Number(i.value[1].value)}`);
+}
+
 async function submitTx(txCbor) {
   const r = await fetch(KOIOS + "/submittx", { method: "POST", headers: { "Content-Type": "application/cbor" },
     body: txCbor, signal: AbortSignal.timeout(60000) });
@@ -415,5 +438,5 @@ async function submitTx(txCbor) {
   return text.replace(/"/g, "").trim();
 }
 
-module.exports = { inputsUnspent, submitTx, parseWitness, verifySignature, paymentKeyHash, assemble,
+module.exports = { inputsUnspent, submitTx, txOnChain, txInputs, parseWitness, verifySignature, paymentKeyHash, assemble,
   buildTx, minFee, buildVoteTransaction, evaluate, enc, dec, mapGet, untag, bech32Bytes, Tag, Raw, CMap };
