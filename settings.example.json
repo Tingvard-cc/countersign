@@ -1,0 +1,21 @@
+{
+  "member": {
+    "name": "Example Committee",
+    "authorName": "Example Committee",
+    "coldCredentialHex": "00000000000000000000000000000000000000000000000000000000",
+    "signatureCid": ""
+  },
+  "network": "mainnet",
+  "people": [
+    { "id": "alex",  "name": "Alex",  "admin": true },
+    { "id": "sam",   "name": "Sam" },
+    { "id": "robin", "name": "Robin" }
+  ],
+  "defaultPassword": "change-me",
+  "credential": {
+    "type": "credential-manager",
+    "hotNftAddress": "addr1...",
+    "hotNftUnit": "<policy id><asset name>, hex",
+    "hotFallbackHex": ""
+  }
+}

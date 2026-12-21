@@ -1,0 +1,13 @@
+node_modules/
+# Everything a running copy stores (drafts, votes, archive, keys, settings) stays out of the repository
+data/
+devnet/state/
+devnet/work/
+devnet/settings.devnet.json
+devnet/settings.devnet-key.json
+devnet/settings.devnet-script.json
+devnet/settings.devnet-timelock.json
+
+# Tingvard's own files, kept locally: real names, and a watcher not yet made generic
+examples/settings.tingvard.json
+scripts/watch_actions.py

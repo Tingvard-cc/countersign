@@ -1,0 +1,21 @@
+{
+  "member": { "name": "Example Script Member", "coldCredentialHex": "<56 hex: the cold credential>" },
+  "network": "mainnet",
+  "people": [
+    { "id": "alex", "name": "Alex", "admin": true, "keyHash": "<56 hex: Alex's hot key hash>" },
+    { "id": "sam", "name": "Sam", "keyHash": "<56 hex: Sam's hot key hash>" },
+    { "id": "robin", "name": "Robin", "keyHash": "<56 hex: Robin's hot key hash>" }
+  ],
+  "defaultPassword": "change-me",
+  "credential": {
+    "type": "native-script",
+    "script": {
+      "type": "atLeast", "required": 2,
+      "scripts": [
+        { "type": "sig", "keyHash": "<Alex's hot key hash>" },
+        { "type": "sig", "keyHash": "<Sam's hot key hash>" },
+        { "type": "sig", "keyHash": "<Robin's hot key hash>" }
+      ]
+    }
+  }
+}

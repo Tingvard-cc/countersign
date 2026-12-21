@@ -1,0 +1,2241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Countersign</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, -apple-system, sans-serif; background: #f0f2f5; color: #1a1a1a; min-height: 100vh; padding: 32px 16px; }
+    .container { max-width: 860px; margin: 0 auto; }
+    .card { background: #fff; border-radius: 10px; box-shadow: 0 2px 12px rgba(0,0,0,0.07); padding: 36px 40px; margin-bottom: 16px; }
+    @media (max-width: 600px) { .card { padding: 24px 18px; } }
+    h1 { font-size: 1.45rem; font-weight: 700; margin-bottom: 4px; }
+    .subtitle { font-size: 0.875rem; color: #666; margin-bottom: 0; }
+
+    /* Step badges */
+    .step-badge { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; }
+    .step-num { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: #1976d2; color: #fff; font-size: 0.8rem; font-weight: 800; flex-shrink: 0; }
+    .step-num.green { background: #2e7d32; }
+    .step-title { font-size: 1.05rem; font-weight: 700; }
+    .step-sub { font-size: 0.82rem; color: #888; margin-left: auto; }
+
+    /* File management bar */
+    .file-bar { display: flex; gap: 8px; align-items: center; padding: 12px 14px; background: #f7f8fa; border: 1.5px solid #e4e6ea; border-radius: 8px; margin-bottom: 22px; flex-wrap: wrap; }
+    .file-bar select { flex: 1; min-width: 160px; padding: 7px 10px; border: 1.5px solid #ddd; border-radius: 6px; font-size: 0.85rem; background: #fff; color: #1a1a1a; outline: none; cursor: pointer; }
+    .file-bar select:focus { border-color: #1976d2; }
+    .fb-btn { padding: 7px 14px; border: 1.5px solid #ddd; border-radius: 6px; background: #fff; font-size: 0.82rem; font-weight: 600; cursor: pointer; color: #444; white-space: nowrap; transition: all 0.15s; }
+    .fb-btn:hover { border-color: #1976d2; color: #1976d2; background: #f0f6ff; }
+    .fb-btn.danger:hover { border-color: #c62828; color: #c62828; background: #fde8e8; }
+    .fb-label { font-size: 0.78rem; color: #999; font-weight: 600; letter-spacing: 0.05em; white-space: nowrap; }
+
+    /* Banners */
+    .banner { display: none; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 7px; margin-bottom: 16px; font-size: 0.85rem; font-weight: 500; }
+    .banner.success { background: #e8f5e9; border: 1px solid #a5d6a7; color: #2e7d32; }
+    .banner.error   { background: #fdecea; border: 1px solid #f5c6cb; color: #b71c1c; }
+
+    /* Koios lookup */
+    .lookup-panel { border: 1.5px solid #e0e0e0; border-radius: 8px; margin-bottom: 24px; overflow: hidden; }
+    .lookup-toggle { display: flex; align-items: center; justify-content: space-between; padding: 13px 16px; cursor: pointer; background: #fafafa; user-select: none; font-size: 0.88rem; font-weight: 600; color: #333; transition: background 0.15s; }
+    .lookup-toggle:hover { background: #f0f4ff; }
+    .lookup-toggle .arrow { font-size: 0.75rem; color: #999; transition: transform 0.2s; }
+    .lookup-toggle.open .arrow { transform: rotate(180deg); }
+    .lookup-body { display: none; padding: 16px; border-top: 1px solid #e8e8e8; }
+    .lookup-body.open { display: block; }
+    .lookup-controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+    .network-tabs { display: flex; border: 1.5px solid #ddd; border-radius: 6px; overflow: hidden; }
+    .net-tab { padding: 7px 16px; font-size: 0.82rem; font-weight: 600; cursor: pointer; border: none; background: #fff; color: #555; transition: all 0.15s; }
+    .net-tab.active { background: #1976d2; color: #fff; }
+    .fetch-btn { padding: 8px 18px; background: #1976d2; color: #fff; border: none; border-radius: 6px; font-size: 0.85rem; font-weight: 700; cursor: pointer; transition: background 0.15s; white-space: nowrap; }
+    .fetch-btn:hover { background: #1565c0; }
+    .fetch-btn:disabled { background: #90a4ae; cursor: default; }
+    .lookup-status { font-size: 0.82rem; color: #888; margin-bottom: 10px; min-height: 18px; }
+    .proposal-list { display: flex; flex-direction: column; gap: 6px; max-height: 340px; overflow-y: auto; }
+    .proposal-row { display: flex; align-items: flex-start; gap: 12px; padding: 11px 14px; border: 1.5px solid #e8e8e8; border-radius: 7px; cursor: pointer; transition: all 0.15s; background: #fafafa; }
+    .proposal-row:hover { border-color: #1976d2; background: #f0f6ff; }
+    .proposal-row.selected { border-color: #1976d2; background: #e3f0ff; }
+    .proposal-info { flex: 1; min-width: 0; }
+    .proposal-title { font-size: 0.88rem; font-weight: 600; color: #1a1a1a; margin-bottom: 3px; line-height: 1.35; }
+    .proposal-title.untitled { color: #999; font-style: italic; font-weight: 400; }
+    .proposal-id { font-size: 0.74rem; font-family: "Courier New", monospace; color: #666; word-break: break-all; }
+    .proposal-meta { font-size: 0.74rem; color: #888; margin-top: 3px; }
+    .use-btn { padding: 5px 12px; background: #e8f5e9; color: #2e7d32; border: 1px solid #a5d6a7; border-radius: 5px; font-size: 0.78rem; font-weight: 700; cursor: pointer; white-space: nowrap; transition: all 0.15s; flex-shrink: 0; }
+    .use-btn:hover { background: #c8e6c9; }
+    .use-btn.used { background: #1976d2; color: #fff; border-color: #1976d2; }
+    .done-row { opacity: 0.55; }
+
+    /* Epoch urgency */
+    .epoch-ok   { color: #2e7d32; font-weight: 600; }
+    .epoch-warn { color: #e65100; font-weight: 600; }
+    .epoch-crit { color: #b71c1c; font-weight: 700; }
+
+    /* Draft status bar */
+    .status-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
+    .status-bar-label { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: #999; margin-right: 2px; }
+    .status-pill { padding: 4px 13px; border-radius: 20px; border: 1.5px solid #ddd; background: #fff; font-size: 0.78rem; font-weight: 600; cursor: pointer; color: #aaa; transition: all 0.15s; white-space: nowrap; }
+    .status-pill:hover { border-color: #bbb; color: #666; }
+    .status-pill.active-draft    { border-color: #999;    background: #f5f5f5; color: #555; }
+    .status-pill.active-review   { border-color: #1976d2; background: #e3f0ff; color: #1565c0; }
+    .status-pill.active-approved { border-color: #2e7d32; background: #e8f5e9; color: #1b5e20; }
+
+    /* Comment panel */
+    .comment-panel { margin-top: 24px; padding-top: 20px; border-top: 1px solid #f0f0f0; }
+    .comment-panel-title { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #999; margin-bottom: 12px; }
+    .comment-list { display: flex; flex-direction: column; gap: 8px; max-height: 260px; overflow-y: auto; margin-bottom: 12px; }
+    .comment-empty { font-size: 0.85rem; color: #aaa; font-style: italic; }
+    .comment-item { padding: 9px 12px; background: #fafafa; border: 1px solid #eee; border-radius: 7px; }
+    .comment-header { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+    .comment-author { font-size: 0.8rem; font-weight: 700; color: #333; }
+    .comment-time   { font-size: 0.74rem; color: #bbb; }
+    .comment-text   { font-size: 0.85rem; color: #444; line-height: 1.55; white-space: pre-wrap; word-break: break-word; }
+    .comment-input-row { display: flex; gap: 8px; align-items: flex-end; }
+    .comment-input-row textarea { flex: 1; min-height: 58px; max-height: 140px; resize: vertical; font-size: 0.85rem; }
+    .comment-submit-btn { padding: 8px 16px; background: #1976d2; color: #fff; border: none; border-radius: 6px; font-size: 0.83rem; font-weight: 600; cursor: pointer; white-space: nowrap; flex-shrink: 0; transition: background 0.15s; }
+    .comment-submit-btn:hover { background: #1565c0; }
+    .comment-submit-btn:disabled { background: #90a4ae; cursor: default; }
+
+    /* Form fields */
+    .section-label { font-size: 0.68rem; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; color: #999; margin: 26px 0 12px; }
+    .section-label:first-of-type { margin-top: 0; }
+    .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 14px; }
+    label { font-size: 0.82rem; font-weight: 500; color: #555; }
+    .field-hint { font-size: 0.74rem; color: #aaa; margin-top: -2px; }
+    input[type="text"], input[type="number"], input[type="password"], textarea, select {
+      width: 100%; padding: 9px 12px; border: 1.5px solid #ddd; border-radius: 6px;
+      font-size: 0.9rem; font-family: inherit; background: #fafafa; color: #1a1a1a;
+      transition: border-color 0.15s, background 0.15s; outline: none;
+    }
+    input:focus, textarea:focus, select:focus { border-color: #1976d2; background: #fff; }
+    textarea { resize: vertical; line-height: 1.6; }
+
+    /* Large content textareas */
+    #summary        { min-height: 100px; }
+    #statement      { min-height: 240px; }
+    #discussion     { min-height: 160px; }
+    #counterarguments { min-height: 160px; }
+    #conclusion     { min-height: 130px; }
+
+    .votes-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 12px; }
+    .votes-grid .field { margin-bottom: 0; }
+    .references { display: flex; flex-direction: column; gap: 10px; }
+    .ref-row { display: grid; grid-template-columns: 195px 1fr 1fr 34px; gap: 8px; align-items: end; }
+    @media (max-width: 640px) { .ref-row { grid-template-columns: 1fr; } }
+    .btn-icon { width: 34px; height: 34px; border: none; border-radius: 6px; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 1rem; transition: background 0.15s; flex-shrink: 0; }
+    .btn-remove { background: #fde8e8; color: #c62828; }
+    .btn-remove:hover { background: #ffcdd2; }
+    .add-ref-btn { margin-top: 8px; padding: 7px 14px; background: #e8f0fe; color: #1565c0; border: none; border-radius: 6px; font-size: 0.83rem; font-weight: 600; cursor: pointer; transition: background 0.15s; }
+    .add-ref-btn:hover { background: #c5cfe9; }
+
+    /* Step 1 action row */
+    .step1-actions { display: flex; gap: 10px; align-items: center; margin-top: 28px; flex-wrap: wrap; }
+    .md-save-btn { padding: 12px 28px; background: #1976d2; color: #fff; border: none; border-radius: 7px; font-size: 0.92rem; font-weight: 700; cursor: pointer; transition: background 0.15s; }
+    .md-save-btn:hover { background: #1565c0; }
+    .md-save-btn:disabled { background: #90a4ae; cursor: default; }
+    .md-status { font-size: 0.82rem; min-height: 18px; }
+    .md-status.ok  { color: #2e7d32; }
+    .md-status.err { color: #b71c1c; }
+    .preview-toggle-btn { padding: 12px 22px; background: #fff; color: #555; border: 1.5px solid #ddd; border-radius: 7px; font-size: 0.92rem; font-weight: 600; cursor: pointer; transition: all 0.15s; }
+    .preview-toggle-btn:hover { border-color: #1976d2; color: #1976d2; background: #f0f6ff; }
+    .preview-toggle-btn.active { background: #1a1a2e; color: #e8e8e8; border-color: #1a1a2e; }
+
+    /* Markdown preview */
+    .md-preview {
+      display: none; margin-top: 28px;
+      border: 1.5px solid #e4e6ea; border-radius: 10px; overflow: hidden;
+    }
+    .md-preview.open { display: block; }
+    .md-preview-bar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 18px; background: #f7f8fa; border-bottom: 1px solid #e4e6ea;
+      font-size: 0.78rem; font-weight: 700; letter-spacing: 0.07em;
+      text-transform: uppercase; color: #999;
+    }
+    .md-preview-body {
+      padding: 40px 48px; background: #fff; color: #1a1a1a;
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 0.97rem; line-height: 1.8;
+    }
+    @media (max-width: 600px) { .md-preview-body { padding: 24px 20px; } }
+
+    /* Rendered markdown typography */
+    .md-preview-body h1 { font-size: 1.5rem; font-weight: 700; margin: 0 0 6px; font-family: system-ui, sans-serif; color: #111; }
+    .md-preview-body .doc-meta { font-size: 0.82rem; color: #888; margin-bottom: 32px; font-family: system-ui, sans-serif; border-bottom: 1px solid #eee; padding-bottom: 16px; }
+    .md-preview-body h2 { font-size: 1.05rem; font-weight: 700; margin: 32px 0 10px; font-family: system-ui, sans-serif; color: #1a1a1a; text-transform: uppercase; letter-spacing: 0.05em; font-size: 0.78rem; color: #555; border-bottom: 1px solid #f0f0f0; padding-bottom: 5px; }
+    .md-preview-body p { margin: 0 0 14px; }
+    .md-preview-body p:last-child { margin-bottom: 0; }
+    .md-preview-body ul { margin: 0 0 14px 20px; }
+    .md-preview-body li { margin-bottom: 4px; }
+    .md-preview-body table { width: 100%; border-collapse: collapse; margin: 0 0 14px; font-family: system-ui, sans-serif; font-size: 0.85rem; }
+    .md-preview-body th { background: #f5f5f5; padding: 8px 12px; text-align: left; font-weight: 700; border: 1px solid #e0e0e0; }
+    .md-preview-body td { padding: 8px 12px; border: 1px solid #e0e0e0; vertical-align: top; word-break: break-word; }
+    .md-preview-body td a { color: #1976d2; word-break: break-all; }
+    .md-preview-body .empty-field { color: #bbb; font-style: italic; font-family: system-ui, sans-serif; font-size: 0.85rem; }
+    .md-preview-body h3 { font: 700 1.15rem/1.3 system-ui, sans-serif; margin: 6px 0 12px; color: #111; }
+    .md-preview-body h4 { font: 700 0.9rem/1.3 system-ui, sans-serif; margin: 18px 0 8px; padding-bottom: 4px; border-bottom: 1px solid #eee; color: #333; }
+    .md-preview-body h5, .md-preview-body h6 { font: 700 0.85rem system-ui, sans-serif; margin: 14px 0 6px; }
+    .md-preview-body ol { margin: 0 0 14px 20px; }
+    .md-preview-body blockquote { margin: 12px 0 14px; padding: 10px 14px; border-left: 4px solid #d6dbe3; background: #f7f8fa; border-radius: 0 6px 6px 0; }
+    .md-preview-body blockquote p { margin: 0; }
+    .md-preview-body .md-table { overflow-x: auto; }
+    .md-preview-body .md-table td strong { white-space: nowrap; }
+    .md-preview-body .md-table td { word-break: normal; overflow-wrap: break-word; }
+    .md-preview-body .md-table td:first-child { white-space: nowrap; }
+    .md-preview-body code { font-size: 0.85em; background: #f3f4f6; padding: 1px 5px; border-radius: 4px; }
+    .md-preview-body hr { border: 0; border-top: 1px solid #eee; margin: 18px 0; }
+    .md-preview-body .vote-table { width: auto; min-width: 280px; }
+    .md-preview-body .vote-table td:last-child { font-weight: 700; text-align: right; min-width: 40px; }
+
+    /* History panel */
+    .hist-panel { display:none; margin-top:28px; border:1.5px solid #e4e6ea; border-radius:10px; overflow:hidden; }
+    .hist-panel.open { display:block; }
+    .hist-bar {
+      display:flex; align-items:center; justify-content:space-between;
+      padding:10px 18px; background:#f7f8fa; border-bottom:1px solid #e4e6ea;
+      font-size:0.78rem; font-weight:700; letter-spacing:0.07em; text-transform:uppercase; color:#999;
+    }
+    .hist-bar-right { display:flex; align-items:center; gap:12px; }
+    .hist-close-btn { background:none; border:none; color:#aaa; font-size:0.82rem; cursor:pointer; padding:0; font-weight:600; }
+    .hist-close-btn:hover { color:#555; }
+    .hist-body { display:grid; grid-template-columns:210px 1fr; min-height:260px; max-height:520px; }
+    @media(max-width:640px){ .hist-body { grid-template-columns:1fr; } }
+    .hist-sidebar { border-right:1px solid #e4e6ea; overflow-y:auto; background:#fff; }
+    .hist-ver-item {
+      padding:10px 14px; cursor:pointer; border-bottom:1px solid #f0f0f0;
+      transition:background 0.12s;
+    }
+    .hist-ver-item:hover { background:#f5f8ff; }
+    .hist-ver-item.active { background:#e8f0fe; }
+    .hist-ver-num { font-size:0.72rem; font-weight:700; color:#1976d2; letter-spacing:0.04em; }
+    .hist-ver-who { font-size:0.85rem; font-weight:600; color:#333; margin:2px 0 1px; }
+    .hist-ver-when { font-size:0.75rem; color:#aaa; }
+    .hist-ver-badge {
+      display:inline-block; font-size:0.66rem; font-weight:700; letter-spacing:0.06em;
+      background:#e8f5e9; color:#2e7d32; border-radius:4px; padding:1px 6px; margin-left:4px;
+    }
+    .hist-empty { padding:20px 16px; font-size:0.85rem; color:#aaa; font-style:italic; }
+    /* Diff view */
+    .hist-diff { overflow-y:auto; background:#fafafa; font-family:"Courier New",monospace; font-size:0.8rem; line-height:1.55; }
+    .hist-diff-placeholder { padding:28px 20px; color:#bbb; font-style:italic; font-family:system-ui,sans-serif; font-size:0.88rem; }
+    .diff-header {
+      padding:10px 16px; background:#f0f4ff; border-bottom:1px solid #dde3f0;
+      font-family:system-ui,sans-serif; font-size:0.82rem; color:#555;
+      display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;
+    }
+    .diff-restore-btn {
+      font-size:0.78rem; font-weight:700; padding:4px 12px; border-radius:5px;
+      background:#1976d2; color:#fff; border:none; cursor:pointer;
+    }
+    .diff-restore-btn:hover { background:#1565c0; }
+    .diff-lines { padding:6px 0; }
+    .diff-line { display:flex; white-space:pre-wrap; word-break:break-all; }
+    .diff-line-num { min-width:36px; padding:0 8px; text-align:right; color:#ccc; user-select:none; flex-shrink:0; }
+    .diff-line-text { padding:0 10px; flex:1; }
+    .diff-line.add  { background:#e6ffed; }
+    .diff-line.add  .diff-line-text::before { content:"+ "; color:#2e7d32; font-weight:700; }
+    .diff-line.add  .diff-line-num { color:#a5d6a7; }
+    .diff-line.del  { background:#ffeef0; }
+    .diff-line.del  .diff-line-text::before { content:"− "; color:#b71c1c; font-weight:700; }
+    .diff-line.del  .diff-line-num { color:#ef9a9a; }
+    .diff-line.ctx  { background:#fafafa; }
+    .diff-line.ctx  .diff-line-text::before { content:"  "; }
+    .diff-collapse { padding:3px 54px; font-size:0.75rem; color:#aaa; background:#f5f5f5; border-top:1px solid #ece; border-bottom:1px solid #ece; cursor:pointer; }
+    .diff-collapse:hover { color:#1976d2; }
+    .diff-no-changes { padding:20px 16px; font-size:0.85rem; color:#888; font-family:system-ui,sans-serif; }
+
+    /* Step 2 */
+    .save-btn { width: 100%; margin-top: 4px; padding: 13px; background: #1976d2; color: #fff; border: none; border-radius: 7px; font-size: 0.95rem; font-weight: 700; cursor: pointer; transition: background 0.15s; }
+    .save-btn:hover { background: #1565c0; }
+    .save-btn:disabled { background: #90a4ae; cursor: default; }
+    .save-confirm { display: none; margin-top: 12px; padding: 10px 14px; background: #e8f5e9; border: 1px solid #a5d6a7; border-radius: 7px; font-size: 0.83rem; color: #2e7d32; }
+    .preview-section { display: none; margin-top: 20px; }
+    .preview-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+    .preview-title { font-size: 0.85rem; font-weight: 600; color: #555; }
+    .redownload-btn { padding: 7px 14px; background: #2e7d32; color: #fff; border: none; border-radius: 6px; font-size: 0.82rem; font-weight: 600; cursor: pointer; }
+    .preview-box { background: #1a1a2e; color: #e8e8e8; border-radius: 8px; padding: 20px; font-family: "Courier New", monospace; font-size: 0.76rem; white-space: pre-wrap; word-break: break-all; max-height: 380px; overflow-y: auto; }
+    .import-bar { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 18px; }
+    .toolbar-btn { display: flex; align-items: center; gap: 6px; padding: 9px 16px; border: 1.5px solid #d0d0d0; border-radius: 7px; background: #fff; font-size: 0.85rem; font-weight: 600; cursor: pointer; color: #333; transition: all 0.15s; }
+    .toolbar-btn:hover { border-color: #1976d2; color: #1976d2; background: #f0f6ff; }
+
+    /* Archive */
+    .archive-card {
+      border: 1px solid #e8e8e8; border-radius: 8px; padding: 12px 14px;
+      background: #fafafa; margin-bottom: 8px;
+    }
+    .archive-card-title { font-size: 0.88rem; font-weight: 700; color: #333; margin-bottom: 4px; word-break: break-all; }
+    .archive-card-meta  { font-size: 0.78rem; color: #999; margin-bottom: 8px; }
+    .archive-card-cid   { font-family: "Courier New", monospace; font-size: 0.75rem; color: #1976d2; word-break: break-all; display: block; margin-bottom: 8px; }
+    .archive-card-cid a { color: inherit; text-decoration: none; }
+    .archive-card-cid a:hover { text-decoration: underline; }
+    .archive-card-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .archive-restore-btn { font-size: 0.8rem; font-weight: 600; padding: 5px 12px; border-radius: 5px; background: #fff; border: 1.5px solid #1976d2; color: #1976d2; cursor: pointer; }
+    .archive-restore-btn:hover { background: #e8f0fe; }
+    .archive-preview-btn { font-size: 0.8rem; font-weight: 600; padding: 5px 12px; border-radius: 5px; background: #fff; border: 1.5px solid #ddd; color: #555; cursor: pointer; }
+    .archive-preview-btn:hover { background: #f5f5f5; }
+
+    /* Step 3 — Batch upload */
+    .upload-all-btn { padding: 11px 28px; background: #2e7d32; color: #fff; border: none; border-radius: 7px; font-size: 0.92rem; font-weight: 700; cursor: pointer; transition: background 0.15s; white-space: nowrap; }
+    .upload-all-btn:hover { background: #1b5e20; }
+    .upload-all-btn:disabled { background: #90a4ae; cursor: default; }
+    .pending-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; }
+    .pending-empty { font-size: 0.85rem; color: #aaa; font-style: italic; padding: 8px 0; }
+    .pending-file { display: flex; align-items: center; gap: 10px; padding: 9px 12px; background: #fafafa; border: 1px solid #e8e8e8; border-radius: 6px; font-size: 0.82rem; font-family: "Courier New", monospace; color: #333; }
+    .pending-dot { width: 8px; height: 8px; border-radius: 50%; background: #ffa726; flex-shrink: 0; }
+    .key-row { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; }
+    .key-row input { font-family: "Courier New", monospace; font-size: 0.83rem; }
+    .key-action-btn { padding: 8px 14px; border: 1.5px solid #ddd; border-radius: 6px; background: #fafafa; cursor: pointer; font-size: 0.8rem; font-weight: 600; white-space: nowrap; flex-shrink: 0; transition: all 0.15s; }
+    .key-action-btn.primary { background: #1976d2; color: #fff; border-color: #1976d2; }
+    .key-action-btn.primary:hover { background: #1565c0; }
+    .key-status { font-size: 0.78rem; color: #888; min-height: 16px; }
+    .terminal { background: #0d1117; border-radius: 8px; padding: 16px; font-family: "Courier New", monospace; font-size: 0.78rem; line-height: 1.6; max-height: 320px; overflow-y: auto; display: none; margin-top: 14px; }
+    .tl       { color: #c9d1d9; }
+    .tl.err   { color: #f85149; }
+    .tl.done  { color: #3fb950; font-weight: 700; margin-top: 4px; }
+    .terminal-cursor { display: inline-block; width: 8px; height: 13px; background: #58a6ff; animation: blink 1s step-end infinite; vertical-align: middle; margin-left: 2px; }
+    @keyframes blink { 50% { opacity: 0; } }
+    .results { display: none; margin-top: 20px; }
+    .results-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+    .results-title { font-size: 0.85rem; font-weight: 700; color: #555; text-transform: uppercase; letter-spacing: 0.06em; }
+    .discord-box { width: 100%; padding: 14px; background: #f5f5f5; border: 1px solid #e0e0e0; border-radius: 8px; font-family: "Courier New", monospace; font-size: 0.78rem; color: #333; line-height: 1.7; white-space: pre-wrap; word-break: break-all; resize: none; outline: none; cursor: default; }
+    .copy-discord-btn { padding: 10px 22px; background: #5865f2; color: #fff; border: none; border-radius: 7px; font-size: 0.88rem; font-weight: 700; cursor: pointer; transition: background 0.15s; white-space: nowrap; }
+    .copy-discord-btn:hover { background: #4752c4; }
+    .copy-discord-btn.copied { background: #2e7d32; }
+
+    #fileInput { display: none; }
+
+    /* ── Password gate ─────────────────────────────────────────────────────── */
+    #gate {
+      position: fixed; inset: 0; z-index: 9999;
+      background: #f0f2f5;
+      display: flex; align-items: center; justify-content: center;
+    }
+    #gate.hidden { display: none; }
+    .gate-card {
+      background: #fff; border-radius: 12px;
+      box-shadow: 0 4px 32px rgba(0,0,0,0.12);
+      padding: 44px 40px; width: 100%; max-width: 420px;
+      display: flex; flex-direction: column; align-items: center;
+    }
+    .gate-logo { font-size: 2rem; margin-bottom: 12px; line-height: 1; }
+    .gate-title { font-size: 1.25rem; font-weight: 700; color: #1a1a1a; margin-bottom: 4px; }
+    .gate-sub { font-size: 0.82rem; color: #888; margin-bottom: 28px; text-align: center; }
+    .gate-members {
+      display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px;
+      width: 100%; margin-bottom: 22px;
+    }
+    .member-btn {
+      padding: 10px 4px; border: 1.5px solid #ddd; border-radius: 8px;
+      background: #fafafa; font-size: 0.8rem; font-weight: 600; color: #555;
+      cursor: pointer; transition: all 0.15s; text-align: center;
+    }
+    .member-btn:hover { border-color: #1976d2; color: #1976d2; background: #f0f6ff; }
+    .member-btn.selected { border-color: #1976d2; background: #1976d2; color: #fff; }
+    .gate-field {
+      width: 100%; display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px;
+    }
+    .gate-field label { font-size: 0.82rem; font-weight: 500; color: #555; }
+    .gate-input-row { display: flex; gap: 0; }
+    .gate-input-row input {
+      flex: 1; padding: 11px 14px;
+      border: 1.5px solid #ddd; border-right: none;
+      border-radius: 7px 0 0 7px;
+      font-size: 0.95rem; font-family: inherit;
+      background: #fafafa; color: #1a1a1a;
+      outline: none; transition: border-color 0.15s;
+    }
+    .gate-input-row input:focus { border-color: #1976d2; background: #fff; }
+    .gate-input-row input.shake { animation: shake 0.35s ease; border-color: #c62828; }
+    .gate-eye {
+      padding: 0 14px; border: 1.5px solid #ddd; border-left: none;
+      border-radius: 0 7px 7px 0; background: #fafafa;
+      cursor: pointer; font-size: 1rem; color: #888;
+      transition: background 0.15s; display: flex; align-items: center;
+    }
+    .gate-eye:hover { background: #f0f0f0; }
+    .gate-error {
+      font-size: 0.8rem; color: #c62828; min-height: 16px;
+      margin-bottom: 4px; text-align: center; font-weight: 500;
+    }
+    .gate-btn {
+      width: 100%; padding: 12px; margin-top: 4px;
+      background: #1976d2; color: #fff;
+      border: none; border-radius: 7px;
+      font-size: 0.95rem; font-weight: 700; cursor: pointer;
+      transition: background 0.15s;
+    }
+    .gate-btn:hover { background: #1565c0; }
+    .gate-btn:disabled { background: #90a4ae; cursor: default; }
+    @keyframes shake {
+      0%,100% { transform: translateX(0); }
+      20%      { transform: translateX(-6px); }
+      40%      { transform: translateX(6px); }
+      60%      { transform: translateX(-4px); }
+      80%      { transform: translateX(4px); }
+    }
+
+    /* ── Vote panel ────────────────────────────────────────────────────────── */
+    .vote-panel { display: flex; flex-direction: column; gap: 16px; }
+    .vote-section-title { font-size: 0.78rem; font-weight: 700; color: #999; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 8px; }
+    .vote-opts { display: flex; gap: 8px; flex-wrap: wrap; }
+    .vote-opt {
+      padding: 9px 16px; border: 1.5px solid #ddd; border-radius: 7px;
+      background: #fff; font-size: 0.85rem; font-weight: 600; color: #555;
+      cursor: pointer; transition: all 0.15s;
+    }
+    .vote-opt:hover { border-color: #999; color: #333; }
+    .vote-opt.sel-yes   { background: #e8f5e9; border-color: #4caf50; color: #2e7d32; }
+    .vote-opt.sel-no    { background: #fdecea; border-color: #ef5350; color: #c62828; }
+    .vote-opt.sel-abstain { background: #fff8e1; border-color: #ffa726; color: #e65100; }
+    .vote-opt.sel-against { background: #f3e5f5; border-color: #ab47bc; color: #6a1b9a; }
+    .team-vote-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    .team-vote-table td { padding: 7px 10px; border-bottom: 1px solid #f5f5f5; vertical-align: middle; }
+    .team-vote-table tr:last-child td { border-bottom: none; }
+    .team-vote-table .member-name { font-weight: 600; color: #333; width: 110px; }
+    .vote-badge { display: inline-block; padding: 3px 10px; border-radius: 20px; font-size: 0.78rem; font-weight: 700; }
+    .vb-yes     { background: #e8f5e9; color: #2e7d32; }
+    .vb-no      { background: #fdecea; color: #c62828; }
+    .vb-abstain { background: #fff8e1; color: #e65100; }
+    .vb-against { background: #f3e5f5; color: #6a1b9a; }
+    .vb-none    { background: #f5f5f5; color: #aaa; font-style: italic; font-weight: 400; }
+    .admin-vote-opts { display: flex; gap: 5px; flex-wrap: wrap; }
+    .admin-vote-opt {
+      padding: 4px 10px; border: 1px solid #ddd; border-radius: 5px;
+      background: #fff; font-size: 0.75rem; font-weight: 600; color: #666;
+      cursor: pointer; transition: all 0.12s;
+    }
+    .admin-vote-opt:hover { border-color: #999; }
+    .admin-vote-opt.sel-yes     { background: #e8f5e9; border-color: #4caf50; color: #2e7d32; }
+    .admin-vote-opt.sel-no      { background: #fdecea; border-color: #ef5350; color: #c62828; }
+    .admin-vote-opt.sel-abstain { background: #fff8e1; border-color: #ffa726; color: #e65100; }
+    .admin-vote-opt.sel-against { background: #f3e5f5; border-color: #ab47bc; color: #6a1b9a; }
+  </style>
+</head>
+<body>
+
+<!-- ── Password gate ────────────────────────────────────────────────────────── -->
+<div id="gate">
+  <div class="gate-card">
+    <div class="gate-logo">⚖️</div>
+    <div class="gate-title">Countersign</div>
+    <div style="font-size:0.85rem;color:#888;font-style:italic;margin:-2px 0 6px;">Reasoned. Agreed. Signed.</div>
+    <div class="gate-sub" id="gateSub">Who are you?</div>
+
+    <div class="gate-members" id="gateMembers">
+      <!-- populated by JS from /api/members -->
+    </div>
+
+    <div class="gate-field">
+      <label for="gateInput">Password</label>
+      <div class="gate-input-row">
+        <input type="password" id="gateInput" autocomplete="off"
+               onkeydown="if(event.key==='Enter')gateSubmit()" />
+        <button class="gate-eye" id="gateEye" onclick="gateToggleVis()" tabindex="-1">👁</button>
+      </div>
+    </div>
+    <div class="gate-error" id="gateError"></div>
+    <button class="gate-btn" id="gateBtn" onclick="gateSubmit()">Unlock</button>
+  </div>
+</div>
+
+<div class="container">
+
+  <!-- Header -->
+  <div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding-top:28px;padding-bottom:28px;">
+    <div>
+      <h1>Countersign <span style="font-size:0.95rem;font-weight:400;font-style:italic;color:#888;margin-left:8px;">Reasoned. Agreed. Signed.</span></h1>
+      <p class="subtitle">CIP-100 / CIP-136 — write your rationale field by field, save to Markdown, then convert to JSON and upload to IPFS.</p>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;flex-shrink:0;">
+      <span style="font-size:0.85rem;color:#888;">Logged in as</span>
+      <span id="userBadge" style="font-size:0.85rem;font-weight:700;background:#e3f0ff;color:#1976d2;padding:5px 14px;border-radius:20px;">—</span>
+      <button onclick="logout()" style="padding:5px 12px;font-size:0.78rem;font-weight:600;border:1.5px solid #ddd;border-radius:6px;background:#fff;cursor:pointer;color:#888;transition:all 0.15s;" onmouseover="this.style.borderColor='#c62828';this.style.color='#c62828'" onmouseout="this.style.borderColor='#ddd';this.style.color='#888'">Log out</button>
+    </div>
+  </div>
+
+  <!-- ── Step 1: Write rationale ─────────────────────────────────────────── -->
+  <div class="card">
+    <div class="step-badge">
+      <span class="step-num">1</span>
+      <span class="step-title">Write Rationale</span>
+      <span class="step-sub" id="step1FileLabel">No file open</span>
+    </div>
+
+    <!-- File management bar -->
+    <div class="file-bar">
+      <span class="fb-label">File:</span>
+      <select id="mdFileSelect" onchange="mdSelectFromList(this.value)">
+        <option value="">— new rationale —</option>
+      </select>
+      <button class="fb-btn" onclick="mdNewFile()">+ New</button>
+      <button class="fb-btn danger" onclick="mdDeleteCurrent()" id="mdDeleteBtn" disabled>Delete</button>
+    </div>
+
+    <div class="field" style="margin-bottom:22px;">
+      <label for="mdFilename">Filename <span style="font-weight:400;color:#aaa;">(.md)</span></label>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <input type="text" id="mdFilename" placeholder="e.g. rationale-ga-123" style="font-family:'Courier New',monospace;" />
+        <span style="font-size:0.9rem;color:#999;flex-shrink:0;padding-right:4px;">.md</span>
+      </div>
+    </div>
+
+    <!-- Draft status bar (shown when a file is open) -->
+    <div class="status-bar" id="statusBar" style="display:none;">
+      <span class="status-bar-label">Status</span>
+      <button class="status-pill" id="spDraft"    onclick="setStatus('draft')"   >📝 Draft</button>
+      <button class="status-pill" id="spReview"   onclick="setStatus('review')"  >🔍 In Review</button>
+      <button class="status-pill" id="spApproved" onclick="setStatus('approved')">✅ Approved</button>
+    </div>
+
+    <!-- Koios lookup -->
+    <div class="lookup-panel">
+      <div class="lookup-toggle" id="lookupToggle" onclick="toggleLookup()">
+        <span>🔍 Lookup Active Governance Actions from Koios</span>
+        <span class="arrow">▼</span>
+      </div>
+      <div class="lookup-body" id="lookupBody">
+        <div class="lookup-controls">
+          <div class="network-tabs">
+            <button class="net-tab active" id="tabMainnet" onclick="setNetwork('mainnet')">Mainnet</button>
+            <button class="net-tab"        id="tabPreprod" onclick="setNetwork('preprod')">Pre-prod</button>
+            <button class="net-tab"        id="tabDevnet" onclick="setNetwork('devnet')" style="display:none">Devnet</button>
+          </div>
+          <button class="fetch-btn" id="fetchBtn" onclick="fetchProposals()">Fetch Active Proposals</button>
+        </div>
+        <div class="lookup-status" id="lookupStatus"></div>
+        <div class="proposal-list" id="proposalList"></div>
+      </div>
+    </div>
+
+    <!-- Metadata -->
+    <div class="section-label">Metadata</div>
+    <div class="field">
+      <label for="govActionId">Governance Action ID</label>
+      <input id="govActionId" type="text" placeholder="e.g. gov_action1… — or pick one above" />
+    </div>
+    <div class="field">
+      <label for="authorName">Author Name</label>
+      <input id="authorName" type="text" value="" />
+    </div>
+
+    <!-- Rationale content -->
+    <div class="section-label">Rationale Content</div>
+
+    <div class="field">
+      <label for="summary">Summary</label>
+      <div class="field-hint">Brief overview of your position — a few sentences.</div>
+      <textarea id="summary" placeholder="Brief summary of your position on this governance action…"></textarea>
+    </div>
+
+    <div class="field">
+      <label for="statement">Rationale Statement</label>
+      <div class="field-hint">The full body of your rationale — as long as needed.</div>
+      <textarea id="statement" placeholder="Full rationale statement…"></textarea>
+    </div>
+
+    <div class="field">
+      <label for="discussion">Precedent Discussion</label>
+      <div class="field-hint">Any relevant precedents or prior decisions that inform this vote.</div>
+      <textarea id="discussion" placeholder="Discussion of relevant precedents…"></textarea>
+    </div>
+
+    <div class="field">
+      <label for="counterarguments">Counterargument Discussion</label>
+      <div class="field-hint">Acknowledge opposing views and explain why they were not persuasive.</div>
+      <textarea id="counterarguments" placeholder="Discussion of counterarguments…"></textarea>
+    </div>
+
+    <div class="field">
+      <label for="conclusion">Conclusion</label>
+      <div class="field-hint">Summarise the final determination and voting direction.</div>
+      <textarea id="conclusion" placeholder="Conclusion…"></textarea>
+    </div>
+
+    <!-- Internal votes -->
+    <div class="section-label">Internal Votes</div>
+    <div class="vote-panel" id="votePanel">
+      <!-- Your vote (non-admin) / all votes (admin) rendered by JS -->
+      <div id="voteNotice" style="font-size:0.83rem;color:#aaa;font-style:italic;">
+        Save the file first to record votes.
+      </div>
+    </div>
+
+    <!-- References -->
+    <div class="section-label">References</div>
+    <div class="references" id="references"></div>
+    <button class="add-ref-btn" onclick="addReference()">+ Add Reference</button>
+
+    <!-- Actions -->
+    <div class="step1-actions">
+      <button class="md-save-btn" id="mdSaveBtn" onclick="mdSave()">💾 Save Markdown</button>
+      <button class="preview-toggle-btn" id="previewToggleBtn" onclick="toggleMdPreview()">👁 Preview</button>
+      <button class="preview-toggle-btn" id="histToggleBtn" onclick="toggleHistory()" style="display:none;">📜 History</button>
+      <span class="md-status" id="mdStatus"></span>
+    </div>
+
+    <!-- Comments panel (shown when a file is open) -->
+    <div class="comment-panel" id="commentPanel" style="display:none;">
+      <div class="comment-panel-title">💬 Comments <span id="commentCount" style="font-weight:400;text-transform:none;letter-spacing:0;color:#bbb;"></span></div>
+      <div class="comment-list" id="commentList">
+        <div class="comment-empty">No comments yet.</div>
+      </div>
+      <div class="comment-input-row">
+        <textarea id="commentInput" placeholder="Add a comment…" rows="2"></textarea>
+        <button class="comment-submit-btn" id="commentSubmitBtn" onclick="submitComment()">Post</button>
+      </div>
+    </div>
+
+    <!-- Version history panel -->
+    <div class="hist-panel" id="histPanel">
+      <div class="hist-bar">
+        <span>Version History</span>
+        <div class="hist-bar-right">
+          <span id="histFileLabel" style="font-weight:400;text-transform:none;letter-spacing:0;color:#bbb;"></span>
+          <button class="hist-close-btn" onclick="toggleHistory()">✕ Close</button>
+        </div>
+      </div>
+      <div class="hist-body">
+        <div class="hist-sidebar" id="histSidebar">
+          <div class="hist-empty">No versions yet.</div>
+        </div>
+        <div class="hist-diff" id="histDiff">
+          <div class="hist-diff-placeholder">Select a version on the left to see what changed.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Markdown preview -->
+    <div class="md-preview" id="mdPreview">
+      <div class="md-preview-bar">
+        <span>Document Preview</span>
+        <span style="font-weight:400;text-transform:none;letter-spacing:0;">Reading view — form fields above are still editable</span>
+      </div>
+      <div class="md-preview-body" id="mdPreviewBody"></div>
+    </div>
+  </div>
+
+  <!-- ── Step 2: Save JSON ────────────────────────────────────────────────── -->
+  <div class="card">
+    <div class="step-badge">
+      <span class="step-num">2</span>
+      <span class="step-title">Save Rationale JSON</span>
+    </div>
+
+    <div class="banner success" id="importBanner"><span>✅</span><span id="importBannerText"></span></div>
+    <div class="banner error"   id="errorBanner" ><span>⚠️</span><span id="errorBannerText"></span></div>
+
+    <div class="import-bar">
+      <button class="toolbar-btn" onclick="document.getElementById('fileInput').click()">📂 Import Markdown File</button>
+    </div>
+    <input type="file" id="fileInput" accept=".md,text/markdown" onchange="importMarkdown(event)" />
+
+    <p style="font-size:0.85rem;color:#666;margin-bottom:18px;">
+      Converts the form above into a CIP-100/136-compliant JSON file and saves it to <code>json/</code>, ready to upload in Step 3. Vote counts are calculated from the team's selections — any member who hasn't voted is counted as <em>Did Not Vote</em>.
+    </p>
+
+    <button class="save-btn" id="saveBtn" onclick="saveJson()">💾 Save Rationale JSON</button>
+    <div class="save-confirm" id="saveConfirm"></div>
+
+    <div class="preview-section" id="previewSection">
+      <div class="preview-header">
+        <span class="preview-title">JSON Preview</span>
+        <button class="redownload-btn" onclick="redownload()">↓ Download</button>
+      </div>
+      <pre class="preview-box" id="previewBox"></pre>
+    </div>
+  </div>
+
+  <!-- ── Step 3: Upload to IPFS ──────────────────────────────────────────── -->
+  <div class="card">
+    <div class="step-badge" style="margin-bottom:14px;">
+      <span class="step-num green">3</span>
+      <span class="step-title">Upload All to IPFS</span>
+    </div>
+
+    <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:16px;">
+      <div style="font-size:0.83rem;color:#666;">Rationales ready to upload:</div>
+      <button class="upload-all-btn" id="uploadAllBtn" onclick="uploadAll()">🚀 Upload All</button>
+    </div>
+
+    <div class="pending-list" id="pendingList">
+      <div class="pending-empty">No rationales pending — save one above to get started.</div>
+    </div>
+
+    <!-- Change own password -->
+    <div class="field" style="margin-top:18px;padding-top:18px;border-top:1px solid #f0f0f0;margin-bottom:4px;">
+      <label for="newPassword">Change Your Password</label>
+      <div class="key-row">
+        <input type="password" id="newPassword" placeholder="New password…" autocomplete="new-password" />
+        <button class="key-action-btn primary" onclick="changePassword()">Update</button>
+      </div>
+      <div class="key-status" id="pwStatus"></div>
+    </div>
+
+    <!-- Team signature image (visible to all; upload controls admin-only) -->
+    <div style="margin-top:18px;padding-top:18px;border-top:1px solid #f0f0f0;">
+      <div style="font-size:0.72rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#999;margin-bottom:10px;">Team Signature</div>
+      <div id="sigPreviewWrap" style="display:none;margin-bottom:14px;">
+        <img id="sigPreviewImg" alt="Signature" style="max-height:100px;max-width:320px;border-radius:6px;border:1px solid #e8e8e8;padding:8px;background:#fafafa;display:block;" />
+        <div style="font-size:0.72rem;color:#bbb;margin-top:6px;font-family:'Courier New',monospace;word-break:break-all;">ipfs://<span id="sigCidText"></span></div>
+      </div>
+      <div id="sigNoneMsg" style="font-size:0.85rem;color:#aaa;">No signature image set.</div>
+    </div>
+
+    <!-- Admin: reset member passwords (only visible to administrators) -->
+    <div id="adminResetPanel" style="display:none;margin-top:18px;padding-top:18px;border-top:1px solid #f0f0f0;">
+      <div style="font-size:0.72rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#999;margin-bottom:10px;">Reset Member Passwords</div>
+      <table style="width:100%;border-collapse:collapse;font-size:0.85rem;" id="resetTable"></table>
+      <div class="key-status" id="resetStatus"></div>
+    </div>
+
+    <div class="terminal" id="terminal"></div>
+
+    <!-- Cast the vote -->
+    <div style="margin-top:24px;padding-top:20px;border-top:1px solid #f0f0f0;">
+      <div style="font-size:0.72rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#999;margin-bottom:8px;" id="castTitle">Cast the vote</div>
+      <div id="castBox"><div style="font-size:0.85rem;color:#888;">Loading…</div></div>
+    </div>
+
+    <!-- Archive list -->
+    <div style="margin-top:24px;padding-top:20px;border-top:1px solid #f0f0f0;">
+      <div style="font-size:0.72rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#999;margin-bottom:8px;">For the administrator (command line)</div>
+      <button class="archive-restore-btn" onclick="showVoteBatch()">🗳 Vote package for all pending votes</button>
+      <span style="font-size:0.8rem;color:#999;margin-left:6px;">every uploaded rationale whose action is still open and not yet voted on, in one transaction</span>
+      <div id="voteBatch" style="display:none;margin-top:10px;"></div>
+    </div>
+
+    <details id="archiveSection" style="margin-top:24px;padding-top:20px;border-top:1px solid #f0f0f0;">
+      <summary style="cursor:pointer;font-size:0.72rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#999;margin-bottom:10px;">
+        Archive
+        <span id="archiveCount" style="font-weight:400;text-transform:none;letter-spacing:0;color:#bbb;margin-left:6px;"></span>
+        <span style="font-weight:400;text-transform:none;letter-spacing:0;color:#bbb;margin-left:6px;">— uploaded rationales and vote packages (click to show or hide)</span>
+      </summary>
+      <div id="archiveList"><div style="font-size:0.85rem;color:#aaa;font-style:italic;">No archived rationales yet.</div></div>
+    </details>
+
+    <div class="results" id="results">
+      <div class="results-header">
+        <span class="results-title">📋 IPFS Links</span>
+        <button class="copy-discord-btn" id="copyDiscordBtn" onclick="copyDiscord()">Copy for Discord</button>
+      </div>
+      <textarea class="discord-box" id="discordBox" readonly rows="10"></textarea>
+    </div>
+  </div>
+
+</div><!-- /container -->
+
+<script>
+// Every call to the server carries the login token, so drafts and votes are never readable without logging in.
+(() => { const f = window.fetch.bind(window);
+  window.fetch = (u, o = {}) => {
+    const t = sessionStorage.getItem("tv_token");
+    if (t && typeof u === "string" && u.startsWith("/api/")) o = { ...o, headers: { ...(o.headers || {}), "X-Token": t } };
+    return f(u, o).then(r => {             // a lost session (e.g. after a server restart) goes back to the login screen
+      if (r.status === 401 && t && !u.startsWith("/api/auth") && typeof logout === "function") logout();
+      return r;
+    });
+  }; })();
+// ─── State ────────────────────────────────────────────────────────────────────
+let currentUser  = null;   // { id, name, admin }
+let currentVotes = {};     // { memberId: "yes"|"no"|"abstain"|"against"|null }
+let members      = [];     // populated from /api/members
+let ORG = { name: "", authorName: "", network: "mainnet", explorer: "https://cardanoscan.io" };   // the CC member, from settings.json
+let archivedSlugs   = new Set(); // slugs already uploaded → hidden from Koios list
+let allActiveProposals = [];     // full unfiltered list from last Koios fetch
+let showArchivedProposals = false;
+let currentEpoch = 0;            // latest epoch from Koios, used for countdown
+
+// ─── Gate ─────────────────────────────────────────────────────────────────────
+let selectedMemberId = null;
+
+async function gateInit() {
+  // Load member list for name buttons
+  try {
+    const r = await fetch("/api/members");
+    const d = await r.json();
+    members = d.members || [];
+    if (d.org) {
+      ORG = d.org;
+      document.title = `Countersign — ${ORG.name}`;
+      document.getElementById("gateSub").textContent = `${ORG.name} — who are you?`;
+      document.getElementById("castTitle").textContent = `Cast ${ORG.name}'s vote`;
+      const a = document.getElementById("authorName"); if (a && !a.value) a.value = ORG.authorName;
+      if (ORG.network === "devnet") document.getElementById("tabDevnet").style.display = "";
+      if (ORG.network !== "mainnet") setNetwork(ORG.network);
+    }
+    const container = document.getElementById("gateMembers");
+    container.innerHTML = members.map(m =>
+      `<button class="member-btn" id="mb-${m.id}" onclick="gateSelectMember('${m.id}')">${m.name}</button>`
+    ).join("");
+  } catch {}
+
+  // Check existing session
+  const token = sessionStorage.getItem("tv_token");
+  if (token) {
+    try {
+      const r = await fetch(`/api/auth/check?token=${token}`);
+      const d = await r.json();
+      if (d.ok && d.user) { currentUser = d.user; onLoggedIn(); return; }
+    } catch {}
+  }
+  sessionStorage.removeItem("tv_token");
+  setTimeout(() => document.getElementById("gateInput").focus(), 80);
+}
+
+function gateSelectMember(id) {
+  selectedMemberId = id;
+  document.querySelectorAll(".member-btn").forEach(b => b.classList.remove("selected"));
+  document.getElementById(`mb-${id}`).classList.add("selected");
+  document.getElementById("gateInput").focus();
+}
+
+async function gateSubmit() {
+  const input = document.getElementById("gateInput");
+  const err   = document.getElementById("gateBtn");
+  const btn   = document.getElementById("gateBtn");
+  const errEl = document.getElementById("gateError");
+  if (!selectedMemberId) { errEl.textContent = "Please select your name first."; return; }
+  btn.disabled = true; btn.textContent = "Checking…";
+  try {
+    const r = await fetch("/api/auth", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userId: selectedMemberId, password: input.value })
+    });
+    const d = await r.json();
+    if (d.ok) {
+      sessionStorage.setItem("tv_token", d.token);
+      currentUser = d.user;
+      errEl.textContent = "";
+      onLoggedIn();
+    } else {
+      errEl.textContent = "Incorrect password.";
+      input.classList.remove("shake"); void input.offsetWidth; input.classList.add("shake");
+      input.value = "";
+      setTimeout(() => { input.classList.remove("shake"); input.focus(); }, 400);
+    }
+  } catch { errEl.textContent = "Could not reach server."; }
+  btn.disabled = false; btn.textContent = "Unlock";
+}
+
+function gateToggleVis() {
+  const inp = document.getElementById("gateInput");
+  inp.type = inp.type === "password" ? "text" : "password";
+}
+
+function onLoggedIn() {
+  document.getElementById("gate").classList.add("hidden");
+  document.getElementById("userBadge").textContent = currentUser.name;
+  if (currentUser.admin) {
+    document.getElementById("adminResetPanel").style.display = "block";
+    renderResetTable();
+  }
+  // initialise rest of the app
+  renderRefs(); refreshPending(); refreshMdList(); refreshArchive(); refreshCast();
+  fetch("/api/config").then(r=>r.json()).then(cfg=>{
+    loadSignatureUi(cfg.signatureCid || "");
+  }).catch(()=>{});
+}
+
+function logout() {
+  sessionStorage.removeItem("tv_token");
+  sessionStorage.removeItem("tv_user");
+  location.reload();
+}
+
+// ─── State ────────────────────────────────────────────────────────────────────
+const DEFAULT_REFS = [
+  { type:"RelevantArticles", label:"Cardano Blockchain Ecosystem Constitution", url:"ipfs://bafkreieyuknozbtewyurfqoagvplvykadn6a4u6wglupavdz46bbsnnl6e" },
+];
+let refs = DEFAULT_REFS.map(r => ({...r}));
+let lastJson = null, lastFilename = "rationale.json", network = "mainnet";
+let mdCurrentFile = null;
+const KOIOS_BASE = "/api/koios";
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+function val(id){ return (document.getElementById(id).value || "").trim(); }
+function num(id){ const n = Number(document.getElementById(id).value); return isFinite(n) ? n : 0; }
+function set(id, v){ document.getElementById(id).value = v; }
+function esc(s){ return String(s||"").replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+
+// ─── Vote panel ───────────────────────────────────────────────────────────────
+const VOTE_LABELS = { yes:"Yes ✓", no:"No ✗", abstain:"Abstain", against:"Against Vote" };
+const VOTE_KEYS   = ["yes","no","abstain","against"];
+
+function renderVotePanel() {
+  const panel = document.getElementById("votePanel");
+  if (!mdCurrentFile) {
+    panel.innerHTML = `<div id="voteNotice" style="font-size:0.83rem;color:#aaa;font-style:italic;">Save the file first to record votes.</div>`;
+    return;
+  }
+  if (!currentUser) return;
+
+  // Aggregate counts (used by everyone)
+  const counts = computeVoteCounts();
+  const totalVoted = members.filter(m => currentVotes[m.id]).length;
+
+  let html = "";
+
+  // ── Your own vote (everyone including admin) ──
+  const myVote = currentVotes[currentUser.id] || null;
+  html += `<div><div class="vote-section-title">Your vote</div>
+    <div class="vote-opts">`;
+  VOTE_KEYS.forEach(k => {
+    const sel = myVote === k ? `sel-${k}` : "";
+    html += `<button class="vote-opt ${sel}" onclick="castVote('${k}','${currentUser.id}')">${VOTE_LABELS[k]}</button>`;
+  });
+  if (myVote) html += `<button class="vote-opt" onclick="castVote(null,'${currentUser.id}')" style="color:#bbb;border-color:#eee;">Clear</button>`;
+  html += `</div></div>`;
+
+  // ── Anonymous aggregate summary ──
+  html += `<div><div class="vote-section-title">Team tally — ${totalVoted} of ${members.length} voted</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">`;
+  const tallyItems = [
+    { key:"yes",     label:"Yes",          cls:"vb-yes",     count: counts.constitutional },
+    { key:"no",      label:"No",           cls:"vb-no",      count: counts.unconstitutional },
+    { key:"abstain", label:"Abstain",      cls:"vb-abstain", count: counts.abstain },
+    { key:"against", label:"Against Vote", cls:"vb-against", count: counts.againstVote },
+    { key:"none",    label:"Not voted",    cls:"vb-none",    count: counts.didNotVote },
+  ];
+  tallyItems.forEach(t => {
+    html += `<span class="vote-badge ${t.cls}" style="font-size:0.82rem;padding:4px 12px;">${t.label}: ${t.count}</span>`;
+  });
+  html += `</div></div>`;
+
+  // ── Admin: proxy voting for members who haven't voted ──
+  if (currentUser.admin) {
+    const unvoted = members.filter(m => !currentVotes[m.id]);
+    const voted   = members.filter(m =>  currentVotes[m.id]);
+    html += `<div><div class="vote-section-title">Submit on behalf of</div>
+      <table class="team-vote-table">`;
+    unvoted.forEach(m => {
+      html += `<tr><td class="member-name">${escHtml(m.name)}</td><td>
+        <div class="admin-vote-opts">`;
+      VOTE_KEYS.forEach(k => {
+        html += `<button class="admin-vote-opt" onclick="castVote('${k}','${m.id}')">${VOTE_LABELS[k]}</button>`;
+      });
+      html += `</div></td></tr>`;
+    });
+    if (voted.length) {
+      voted.forEach(m => {
+        html += `<tr><td class="member-name" style="color:#aaa;">${escHtml(m.name)}</td>
+          <td><span style="font-size:0.8rem;color:#aaa;font-style:italic;">✓ Voted</span></td></tr>`;
+      });
+    }
+    html += `</table></div>`;
+  }
+
+  panel.innerHTML = html;
+  refreshOpenPreview();
+}
+
+// Keep an open preview in step with votes and field edits (it was drawn only when opened).
+function refreshOpenPreview() {
+  const p = document.getElementById("mdPreview");
+  if (p && p.classList.contains("open")) renderMdPreview();
+}
+["govActionId","authorName","summary","statement","discussion","counterarguments","conclusion"].forEach(id => {
+  const el = document.getElementById(id);
+  if (el) el.addEventListener("input", refreshOpenPreview);
+});
+
+async function castVote(vote, targetUserId) {
+  if (!mdCurrentFile || !currentUser) return;
+  const token = sessionStorage.getItem("tv_token") || "";
+  try {
+    const r = await fetch("/api/vote", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token, file: mdCurrentFile, vote, targetUserId })
+    });
+    const d = await r.json();
+    if (d.ok) { currentVotes = d.votes; renderVotePanel(); }
+    else console.error("Vote error:", d.error);
+  } catch(e) { console.error("Vote failed:", e); }
+}
+
+async function loadVotes(filename) {
+  if (!filename) { currentVotes = {}; renderVotePanel(); return; }
+  try {
+    const r = await fetch(`/api/votes?file=${encodeURIComponent(filename)}`);
+    currentVotes = (await r.json()).votes || {};
+  } catch { currentVotes = {}; }
+  renderVotePanel();
+}
+
+// ─── Step 1 file management ───────────────────────────────────────────────────
+const STATUS_DOT = { draft: "🟡", review: "🔵", approved: "🟢" };
+let showOlderDrafts = false;
+async function refreshMdList() {
+  try {
+    const r = await fetch("/api/markdowns");
+    const { files, statuses, pending } = await r.json();
+    const sel = document.getElementById("mdFileSelect");
+    sel.innerHTML = '<option value="">— new rationale —</option>';
+    // Only drafts for actions still open and not yet voted on; the open file is always kept.
+    const isPending = f => !pending || pending[f] !== false || f === mdCurrentFile;
+    const older = (files || []).filter(f => !isPending(f));
+    const shown = showOlderDrafts ? (files || []) : (files || []).filter(isPending);
+    if (!shown.length) {
+      const o = document.createElement("option"); o.disabled = true;
+      o.textContent = "(no drafts awaiting a vote)"; sel.appendChild(o);
+    }
+    shown.forEach(f => {
+      const opt = document.createElement("option");
+      opt.value = f;
+      const dot = STATUS_DOT[(statuses||{})[f]] || "🟡";
+      opt.textContent = `${dot} ${f}`;
+      if (f === mdCurrentFile) opt.selected = true;
+      sel.appendChild(opt);
+    });
+    if (older.length) {
+      const o = document.createElement("option"); o.value = "__older__";
+      o.textContent = showOlderDrafts ? `▲ hide ${older.length} already voted / closed` : `▼ show ${older.length} already voted / closed`;
+      sel.appendChild(o);
+    }
+    if (mdCurrentFile && files && files.includes(mdCurrentFile)) sel.value = mdCurrentFile;
+  } catch { /* server not running */ }
+}
+
+async function mdSelectFromList(filename) {
+  if (filename === "__older__") { showOlderDrafts = !showOlderDrafts; await refreshMdList(); return; }
+  if (!filename) { mdNewFile(); return; }
+  await mdOpenFile(filename);
+}
+
+async function mdOpenFile(filename) {
+  try {
+    const r = await fetch(`/api/markdown?file=${encodeURIComponent(filename)}`);
+    if (!r.ok) throw new Error("Not found");
+    const { content } = await r.json();
+    parseMd(content);
+    mdCurrentFile = filename;
+    document.getElementById("mdFilename").value = filename.replace(/\.md$/, "");
+    document.getElementById("mdDeleteBtn").disabled = false;
+    document.getElementById("step1FileLabel").textContent = filename;
+    mdSetStatus("", "");
+    await loadVotes(filename);
+    await loadVersionHistory(filename);
+    await loadFileStatus(filename);
+    await loadComments(filename);
+  } catch (e) { mdSetStatus("err", "Could not load: " + e.message); }
+}
+
+function mdNewFile() {
+  mdCurrentFile = null;
+  document.getElementById("mdFilename").value = "";
+  document.getElementById("mdFileSelect").value = "";
+  document.getElementById("mdDeleteBtn").disabled = true;
+  document.getElementById("step1FileLabel").textContent = "New rationale";
+  ["govActionId","summary","statement","discussion","counterarguments","conclusion"].forEach(id => set(id, ""));
+  set("authorName", ORG.authorName);
+  refs = DEFAULT_REFS.map(r => ({...r})); renderRefs();
+  currentVotes = {}; renderVotePanel();
+  clearVersionHistory();
+  clearStatusBar();
+  clearComments();
+  mdSetStatus("", "");
+}
+
+async function mdDeleteCurrent() {
+  if (!mdCurrentFile) return;
+  if (!confirm(`Delete ${mdCurrentFile}?`)) return;
+  try {
+    await fetch(`/api/markdown?file=${encodeURIComponent(mdCurrentFile)}&token=${encodeURIComponent(sessionStorage.getItem("tv_token")||"")}`, { method: "DELETE" });
+    mdNewFile();
+    await refreshMdList();
+  } catch (e) { mdSetStatus("err", "Delete failed: " + e.message); }
+}
+
+// Build markdown text from the current form fields
+function mdBuildMarkdown() {
+  const refRows = refs
+    .filter(r => r.label || r.url)
+    .map(r => `| ${r.type} | ${r.label} | ${r.url} |`)
+    .join("\n");
+  const vc = computeVoteCounts();
+  const lines = [
+    `---`,
+    `govActionId: ${val("govActionId")}`,
+    `authorName: ${val("authorName")}`,
+    `---`,
+    ``,
+    `## Summary`,
+    ``,
+    val("summary"),
+    ``,
+    `## Rationale Statement`,
+    ``,
+    val("statement"),
+    ``,
+    `## Precedent Discussion`,
+    ``,
+    val("discussion"),
+    ``,
+    `## Counterargument Discussion`,
+    ``,
+    val("counterarguments"),
+    ``,
+    `## Conclusion`,
+    ``,
+    val("conclusion"),
+    ``,
+    `## Internal Votes`,
+    ``,
+    `- Yes (Constitutional): ${vc.constitutional}`,
+    `- No (Unconstitutional): ${vc.unconstitutional}`,
+    `- Abstain: ${vc.abstain}`,
+    `- Did Not Vote: ${vc.didNotVote}`,
+    `- Against Vote: ${vc.againstVote}`,
+    ``,
+    `## References`,
+    ``,
+    `| Type | Label | URI |`,
+    `|------|-------|-----|`,
+    refRows || `| RelevantArticles |  |  |`,
+  ];
+  if (signatureCid) lines.push(``, `![${ORG.name}](ipfs://${signatureCid})`);
+  return lines.join("\n");
+}
+
+async function mdSave() {
+  const btn = document.getElementById("mdSaveBtn");
+  const filename = val("mdFilename");
+  if (!filename) { mdSetStatus("err", "Enter a filename first."); return; }
+  btn.disabled = true; btn.textContent = "Saving…";
+  try {
+    const content = mdBuildMarkdown();
+    const token = sessionStorage.getItem("tv_token") || "";
+    const r = await fetch("/api/save-markdown", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ filename, content, token })
+    });
+    const data = await r.json();
+    if (!data.ok) throw new Error(data.error || "Unknown error");
+    const isNew = mdCurrentFile !== data.filename;
+    mdCurrentFile = data.filename;
+    document.getElementById("mdFilename").value = data.filename.replace(/\.md$/, "");
+    document.getElementById("mdDeleteBtn").disabled = false;
+    document.getElementById("step1FileLabel").textContent = data.filename;
+    mdSetStatus("ok", `✓ Saved as ${data.filename}`);
+    await refreshMdList();
+    if (isNew) await loadVotes(data.filename); // activate vote panel for newly saved file
+    else renderVotePanel();
+    await loadVersionHistory(data.filename);
+  } catch (e) { mdSetStatus("err", "Save failed: " + e.message); }
+  btn.disabled = false; btn.textContent = "💾 Save Markdown";
+}
+
+function mdSetStatus(type, msg) {
+  const el = document.getElementById("mdStatus");
+  el.textContent = msg;
+  el.className = "md-status" + (type ? " " + type : "");
+}
+
+// ─── Koios lookup ─────────────────────────────────────────────────────────────
+function toggleLookup() {
+  document.getElementById("lookupToggle").classList.toggle("open");
+  document.getElementById("lookupBody").classList.toggle("open");
+}
+function setNetwork(net) {
+  network = net;
+  document.getElementById("tabMainnet").classList.toggle("active", net==="mainnet");
+  document.getElementById("tabPreprod").classList.toggle("active", net==="preprod");
+  document.getElementById("tabDevnet").classList.toggle("active", net==="devnet");
+  document.getElementById("proposalList").innerHTML = "";
+  document.getElementById("lookupStatus").textContent = "";
+}
+function proposalSlug(pid) {
+  return "rationale-" + pid.replace(/[^a-z0-9_\-]/gi, "_");
+}
+
+async function fetchProposals() {
+  const btn=document.getElementById("fetchBtn"), status=document.getElementById("lookupStatus"), list=document.getElementById("proposalList");
+  btn.disabled=true; btn.textContent="Fetching…"; status.textContent="Connecting…"; list.innerHTML="";
+  allActiveProposals = [];
+  try {
+    const tipRes = await fetch(`${KOIOS_BASE}/tip?network=${network}&select=epoch_no`);
+    if (!tipRes.ok) throw new Error(`/tip ${tipRes.status}`);
+    const epoch = Number((await tipRes.json())[0]?.epoch_no);
+    if (!isFinite(epoch)) throw new Error("Could not read epoch.");
+    currentEpoch = epoch;
+
+    status.textContent=`Fetching proposals (epoch ${epoch})…`;
+    const propRes = await fetch(`${KOIOS_BASE}/proposal_list?network=${network}&select=meta_json,proposal_id,proposal_type,expiration,dropped_epoch,ratified_epoch,enacted_epoch,expired_epoch`);
+    if (!propRes.ok) throw new Error(`/proposal_list ${propRes.status}`);
+    const raw = await propRes.json();
+
+    allActiveProposals = raw.filter(p => p.dropped_epoch==null && p.ratified_epoch==null && p.enacted_epoch==null && (p.expired_epoch==null || Number(p.expired_epoch)>epoch));
+    renderProposalList();
+  } catch(e) { status.textContent=`Error: ${e.message}`; list.innerHTML=""; }
+  btn.disabled=false; btn.textContent="Fetch Active Proposals";
+}
+
+function renderProposalList() {
+  const status = document.getElementById("lookupStatus");
+  const list   = document.getElementById("proposalList");
+  if (!list) return;
+
+  const visible  = showArchivedProposals
+    ? allActiveProposals
+    : allActiveProposals.filter(p => !archivedSlugs.has(proposalSlug(p.proposal_id||"")));
+  const hiddenCt = allActiveProposals.length - visible.length;
+  const net      = { mainnet: "Mainnet", preprod: "Pre-prod", devnet: "Devnet" }[network] || network;
+
+  if (!allActiveProposals.length) {
+    status.textContent = `No active proposals on ${network}.`;
+    list.innerHTML = "";
+    return;
+  }
+
+  // Status line
+  let statusTxt = `${visible.length} proposal${visible.length!==1?"s":""} to vote on (${net})`;
+  if (hiddenCt) statusTxt += ` · <span style="color:#1976d2;cursor:pointer;text-decoration:underline;" onclick="toggleArchivedProposals()">${hiddenCt} already uploaded — ${showArchivedProposals?"hide":"show"}</span>`;
+  status.innerHTML = statusTxt;
+
+  if (!visible.length) {
+    list.innerHTML = `<div style="font-size:0.85rem;color:#aaa;font-style:italic;padding:8px 0;">All active proposals have already been uploaded. <span style="color:#1976d2;cursor:pointer;text-decoration:underline;" onclick="toggleArchivedProposals()">Show them anyway</span></div>`;
+    return;
+  }
+
+  list.innerHTML = visible.map((p,i) => {
+    const title=p.meta_json?.body?.title||null, pid=p.proposal_id||"";
+    const type=fmtType(p.proposal_type||"");
+    const short=pid.length>60?pid.slice(0,28)+"…"+pid.slice(-20):pid;
+    const done = archivedSlugs.has(proposalSlug(pid));
+    // Epoch countdown
+    let countdownHtml = "";
+    if (p.expiration && currentEpoch) {
+      const epochsLeft = Number(p.expiration) - currentEpoch;
+      const daysLeft   = epochsLeft * (network === "mainnet" ? 5 : 1);
+      const cls        = epochsLeft <= 1 ? "epoch-crit" : epochsLeft <= 3 ? "epoch-warn" : "epoch-ok";
+      const label      = epochsLeft <= 0 ? "Expiring" : `~${daysLeft}d left`;
+      countdownHtml = ` · <span class="${cls}">${label} (ep. ${p.expiration})</span>`;
+    } else if (p.expiration) {
+      countdownHtml = ` · Expires epoch ${p.expiration}`;
+    }
+    return `<div class="proposal-row${done?" done-row":""}" id="prow-${i}" onclick="selectProposal(${i},'${esc(pid)}','${esc(title||"")}')">
+      <div class="proposal-info">
+        <div class="proposal-title ${title?"":"untitled"}">${title?esc(title):"(no title)"}${done?` <span style="font-size:0.72rem;font-weight:700;color:#2e7d32;background:#e8f5e9;border-radius:4px;padding:1px 6px;margin-left:4px;">✓ uploaded</span>`:""}
+        </div>
+        <div class="proposal-id" title="${esc(pid)}">${esc(short)}</div>
+        <div class="proposal-meta">${type}${countdownHtml}</div>
+      </div>
+      <button class="use-btn" id="usebtn-${i}">Use</button>
+    </div>`;
+  }).join("");
+}
+
+function toggleArchivedProposals() {
+  showArchivedProposals = !showArchivedProposals;
+  renderProposalList();
+}
+
+function selectProposal(i, pid, title) {
+  document.querySelectorAll(".proposal-row").forEach(r=>r.classList.remove("selected"));
+  document.querySelectorAll(".use-btn").forEach(b=>{b.textContent="Use";b.classList.remove("used");});
+  document.getElementById(`prow-${i}`).classList.add("selected");
+  const ub=document.getElementById(`usebtn-${i}`); ub.textContent="✓ Selected"; ub.classList.add("used");
+  document.getElementById("govActionId").value=pid;
+  // Auto-set filename from proposal title (only if no file is open and field is empty)
+  if (title) {
+    const safe = title.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
+    document.getElementById("mdFilename").value = safe;
+  }
+  document.getElementById("govActionId").scrollIntoView({behavior:"smooth",block:"center"});
+}
+function fmtType(r){return{ParameterChange:"Parameter Change",HardForkInitiation:"Hard Fork",TreasuryWithdrawals:"Treasury Withdrawal",NoConfidence:"No Confidence",NewCommittee:"New Committee",NewConstitution:"New Constitution",InfoAction:"Info Action"}[r]||r;}
+
+// ─── References ───────────────────────────────────────────────────────────────
+function renderRefs() {
+  document.getElementById("references").innerHTML = refs.map((r,i)=>`
+    <div class="ref-row">
+      <div class="field">${i===0?"<label>Type</label>":""}
+        <select onchange="updateRef(${i},'type',this.value)">
+          <option value="RelevantArticles"   ${r.type==="RelevantArticles"  ?"selected":""}>RelevantArticles</option>
+          <option value="GovernanceMetadata" ${r.type==="GovernanceMetadata"?"selected":""}>GovernanceMetadata</option>
+          <option value="Other"              ${r.type==="Other"             ?"selected":""}>Other</option>
+        </select>
+      </div>
+      <div class="field">${i===0?"<label>Label</label>":""}
+        <input type="text" placeholder="Label" value="${esc(r.label)}" oninput="updateRef(${i},'label',this.value)"/></div>
+      <div class="field">${i===0?"<label>URI</label>":""}
+        <input type="text" placeholder="https://…" value="${esc(r.url)}" oninput="updateRef(${i},'url',this.value)"/></div>
+      <div style="${i===0?"padding-top:22px":""}">
+        ${refs.length>1?`<button class="btn-icon btn-remove" onclick="removeRef(${i})">✕</button>`:'<div style="width:34px"></div>'}
+      </div>
+    </div>`).join("");
+  refreshOpenPreview();
+}
+function addReference(){refs.push({type:"RelevantArticles",label:"",url:""});renderRefs();}
+function removeRef(i){refs.splice(i,1);renderRefs();}
+function updateRef(i,k,v){refs[i][k]=v;refreshOpenPreview();}
+
+// ─── Vote counts from member votes ────────────────────────────────────────────
+function computeVoteCounts() {
+  const counts = { constitutional:0, unconstitutional:0, abstain:0, didNotVote:0, againstVote:0 };
+  const map = { yes:"constitutional", no:"unconstitutional", abstain:"abstain", against:"againstVote" };
+  members.forEach(m => {
+    const v = currentVotes[m.id];
+    if (v && map[v]) counts[map[v]]++;
+    else counts.didNotVote++;
+  });
+  return counts;
+}
+
+// ─── Build JSON ───────────────────────────────────────────────────────────────
+function buildJson() {
+  const cr=refs.map(r=>({type:r.type,label:r.label.trim(),url:r.url.trim()})).filter(r=>r.label&&r.url);
+  return {
+    "@context":{"@language":"en-us",CIP100:"https://github.com/cardano-foundation/CIPs/blob/master/CIP-0100/README.md#",CIP136:"https://github.com/cardano-foundation/CIPs/blob/master/CIP-0136/README.md#",hashAlgorithm:"CIP100:hashAlgorithm",body:{"@id":"CIP136:body","@context":{references:{"@id":"CIP100:references","@container":"@set","@context":{GovernanceMetadata:"CIP100:GovernanceMetadataReference",Other:"CIP100:OtherReference",label:"CIP100:reference-label",uri:"CIP100:reference-uri",RelevantArticles:"CIP136:RelevantArticles"}},summary:"CIP136:summary",rationaleStatement:"CIP136:rationaleStatement",precedentDiscussion:"CIP136:precedentDiscussion",counterargumentDiscussion:"CIP136:counterargumentDiscussion",conclusion:"CIP136:conclusion",internalVote:{"@id":"CIP136:internalVote","@container":"@set","@context":{constitutional:"CIP136:constitutional",unconstitutional:"CIP136:unconstitutional",abstain:"CIP136:abstain",didNotVote:"CIP136:didNotVote",againstVote:"CIP136:againstVote"}}}},authors:{"@id":"CIP100:authors","@container":"@set","@context":{did:"@id",name:"http://xmlns.com/foaf/0.1/name",witness:{"@id":"CIP100:witness","@context":{witnessAlgorithm:"CIP100:witnessAlgorithm",publicKey:"CIP100:publicKey",signature:"CIP100:signature"}}}}},
+    hashAlgorithm:"blake2b-256",
+    body:{govActionId:val("govActionId"),summary:val("summary"),rationaleStatement:val("statement"),precedentDiscussion:val("discussion"),counterargumentDiscussion:val("counterarguments"),conclusion:val("conclusion"),internalVote:computeVoteCounts(),references:cr.map(r=>({"@type":r.type,label:r.label,uri:r.url}))},
+    authors:[Object.assign({name:val("authorName")}, signatureCid ? {imageUrl:`ipfs://${signatureCid}`} : {})]
+  };
+}
+
+// ─── Save JSON ────────────────────────────────────────────────────────────────
+async function saveJson() {
+  const btn=document.getElementById("saveBtn");
+  btn.disabled=true; btn.textContent="Saving…";
+  lastJson=buildJson();
+  const govId=val("govActionId");
+  lastFilename=govId?`rationale-${govId.replace(/[^a-z0-9_\-]/gi,"_")}.json`:"rationale.json";
+  const conf=document.getElementById("saveConfirm");
+  try {
+    const r=await fetch("/api/save-json",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({filename:lastFilename,content:lastJson,markdownFile:mdCurrentFile,token:sessionStorage.getItem("tv_token")||""})});
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok||!d.ok) throw new Error(r.status===401?"your login has expired — log out and in again":(d.error||`HTTP ${r.status}`));
+  } catch(e){
+    conf.textContent=`✗ Not saved: ${e.message}`; conf.style.display="block";
+    btn.disabled=false; btn.textContent="💾 Save JSON"; return;
+  }
+  conf.textContent=`✓ Saved as ${lastFilename} — ready to upload in Step 3.`;
+  conf.style.display="block";
+  document.getElementById("previewBox").textContent=JSON.stringify(lastJson,null,2);
+  document.getElementById("previewSection").style.display="block";
+  await refreshPending();
+  btn.disabled=false; btn.textContent="💾 Save Rationale JSON";
+}
+
+function redownload() {
+  if (!lastJson) return;
+  const blob=new Blob([JSON.stringify(lastJson,null,2)],{type:"application/json"});
+  const url=URL.createObjectURL(blob); const a=document.createElement("a");
+  a.href=url; a.download=lastFilename; a.click(); URL.revokeObjectURL(url);
+}
+
+// ─── Pending files ────────────────────────────────────────────────────────────
+async function refreshPending() {
+  try {
+    const r = await fetch("/api/pending");
+    const { files } = await r.json();
+    const list = document.getElementById("pendingList");
+    if (!files || files.length === 0) {
+      list.innerHTML = '<div class="pending-empty">No rationales pending — save one above to get started.</div>';
+    } else {
+      list.innerHTML = files.map(f => `
+        <div class="pending-file"><span class="pending-dot"></span>${f}</div>`).join("");
+    }
+  } catch { /* server not running */ }
+}
+
+// ─── Archive ──────────────────────────────────────────────────────────────────
+async function refreshArchive() {
+  const list  = document.getElementById("archiveList");
+  const count = document.getElementById("archiveCount");
+  if (!list) return;
+  try {
+    const r = await fetch("/api/archive");
+    if (!r.ok) throw new Error(await r.text());
+    const { entries } = await r.json();
+    // Keep archived slugs in sync so Koios list can hide already-uploaded proposals
+    archivedSlugs = new Set((entries || []).map(e => e.slug));
+    if (allActiveProposals.length) renderProposalList(); // refresh Koios list if open
+    if (!entries || entries.length === 0) {
+      list.innerHTML = '<div style="font-size:0.85rem;color:#aaa;font-style:italic;">No archived rationales yet.</div>';
+      if (count) count.textContent = "";
+      return;
+    }
+    if (count) count.textContent = `(${entries.length})`;
+    list.innerHTML = entries.map(e => {
+      const d = new Date(e.archivedAt);
+      const dateStr = d.toLocaleDateString("no-NO", { day:"2-digit", month:"short", year:"numeric" })
+                    + " " + d.toLocaleTimeString("no-NO", { hour:"2-digit", minute:"2-digit" });
+      // cid stored as "ipfs://Qm..." — strip prefix for HTTP gateway URLs
+      const rawCid     = String(e.cid || "").replace(/^ipfs:\/\//, "");
+      const ipfsioUrl  = `https://ipfs.io/ipfs/${rawCid}`;
+      const dwebUrl    = `https://${rawCid}.ipfs.dweb.link`;
+      return `
+      <div class="archive-card">
+        <div class="archive-card-title">📦 ${escHtml(e.slug)}</div>
+        <div class="archive-card-meta">Archived ${dateStr}</div>
+        <span class="archive-card-cid">
+          <a href="${ipfsioUrl}" target="_blank" rel="noopener">ipfs://${rawCid}</a>
+        </span>
+        <div class="archive-card-actions">
+          <button class="archive-restore-btn" onclick="showVotePackage('${escHtml(e.slug)}')">🗳 Vote package</button>
+          <button class="archive-restore-btn" onclick="restoreFromArchive('${escHtml(e.slug)}')">↩ Restore</button>
+          ${currentUser && currentUser.admin ? `<button class="archive-restore-btn" style="color:#e65100;border-color:#ffcc80;" onclick="castChangeVote('${escHtml(e.slug)}')">🔁 Change ${escHtml(ORG.name)}'s vote</button>` : ""}
+          <a class="archive-preview-btn" href="${ipfsioUrl}" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center;">🔗 IPFS.io</a>
+          <a class="archive-preview-btn" href="${dwebUrl}"  target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center;">🌐 Dweb</a>
+        </div>
+        <div class="vote-package" id="vp-${escHtml(e.slug)}" style="display:none;margin-top:10px;"></div>
+      </div>`;
+    }).join("");
+  } catch(err) {
+    list.innerHTML = `<div style="font-size:0.85rem;color:#b71c1c;">Failed to load archive: ${escHtml(err.message)}</div>`;
+  }
+}
+
+async function showVotePackage(slug) {
+  const box = document.getElementById("vp-" + slug);
+  if (!box) return;
+  if (box.style.display === "block") { box.style.display = "none"; return; }
+  box.style.display = "block";
+  box.innerHTML = '<div style="font-size:0.85rem;color:#888;">Checking: fetching the file back from IPFS and the committee credential from the chain…</div>';
+  try {
+    const token = sessionStorage.getItem("tv_token") || "";
+    const r = await fetch(`/api/vote-package?slug=${encodeURIComponent(slug)}&token=${encodeURIComponent(token)}`);
+    const p = await r.json();
+    if (!r.ok) throw new Error(p.error || `HTTP ${r.status}`);
+    box.innerHTML = renderPackage(p, "vpc-" + slug);
+  } catch (e) {
+    box.innerHTML = `<div style="font-size:0.85rem;color:#b71c1c;">Vote package failed: ${escHtml(e.message)}</div>`;
+  }
+}
+
+async function showVoteBatch() {
+  const box = document.getElementById("voteBatch");
+  if (box.style.display === "block") { box.style.display = "none"; return; }
+  box.style.display = "block";
+  box.innerHTML = '<div style="font-size:0.85rem;color:#888;">Checking open actions, ' + escHtml(ORG.name) + '\'s votes, each file on IPFS and who signs, on-chain…</div>';
+  try {
+    const token = sessionStorage.getItem("tv_token") || "";
+    const r = await fetch(`/api/vote-batch?token=${encodeURIComponent(token)}`);
+    const b = await r.json();
+    if (!r.ok) throw new Error(b.error || `HTTP ${r.status}`);
+    if (!b.pkgs.length) { box.innerHTML = '<div style="font-size:0.85rem;color:#2e7d32;">✅ Nothing pending: every uploaded rationale for an open action has been voted on.</div>'; return; }
+    const list = b.pkgs.map(p => `<li>${escHtml(p.vote || "— decide —")}: ${escHtml(p.govActionId)}</li>`).join("");
+    box.innerHTML = `
+      <div style="border:1px solid ${b.ready ? "#2e7d32" : "#e65100"};border-radius:8px;padding:10px;background:${b.ready ? "#f1f8e9" : "#fff3e0"};">
+        <div style="font-weight:600;margin-bottom:6px;">${b.ready ? "✅" : "⚠️"} ${b.pkgs.length} vote${b.pkgs.length > 1 ? "s" : ""} for one transaction</div>
+        ${b.problems.length ? "<ul style='margin:0 0 8px 18px;font-size:0.85rem;'>" + b.problems.map(x => `<li>${escHtml(x)}</li>`).join("") + "</ul>" : ""}
+        <ul style="margin:0 0 8px 18px;font-size:0.82rem;font-family:monospace;word-break:break-all;">${list}</ul>
+        ${groupLine(b.group)}
+        <pre id="vbc" style="background:#263238;color:#eceff1;padding:8px;border-radius:6px;overflow-x:auto;font-size:0.78rem;margin:4px 0;">${escHtml(b.command)}</pre>
+        <button class="archive-restore-btn" onclick="navigator.clipboard.writeText(document.getElementById('vbc').textContent).then(()=>this.textContent='✓ Copied')">📋 Copy commands</button>
+        ${b.ready ? `<div style="margin-top:12px;padding-top:10px;border-top:1px dashed #bbb;">
+          <div style="font-weight:600;font-size:0.85rem;margin-bottom:4px;">Or build the transaction here (test stage: compare with the CLI before relying on it)</div>
+          <input id="vtAddr" placeholder="administrator's address (addr1…) that pays the fee" style="width:100%;max-width:560px;font-family:monospace;font-size:0.8rem;padding:4px;">
+          <button class="archive-restore-btn" onclick="buildVoteTx()">🔧 Build the transaction</button>
+          <div id="voteTx" style="margin-top:8px;"></div>
+        </div>` : ""}
+      </div>`;
+  } catch (e) {
+    box.innerHTML = `<div style="font-size:0.85rem;color:#b71c1c;">Batch vote package failed: ${escHtml(e.message)}</div>`;
+  }
+}
+
+async function buildVoteTx() {
+  const box = document.getElementById("voteTx");
+  const adminAddress = document.getElementById("vtAddr").value.trim();
+  box.innerHTML = '<div style="font-size:0.85rem;color:#888;">' + (ORG.credentialType === "credential-manager" ? 'Reading the hot NFT, the scripts and the fee UTxO from the chain, and having the node check the scripts…' : 'Reading the hot credential and the fee UTxO from the chain…') + '</div>';
+  try {
+    const r = await fetch("/api/vote-tx", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: sessionStorage.getItem("tv_token") || "", adminAddress }) });
+    const t = await r.json();
+    if (!r.ok) throw new Error(t.error || `HTTP ${r.status}`);
+    window._voteTx = t;
+    const short = h => h.slice(0, 8);
+    const allOk = t.checks.every(c => c[1]);
+    box.innerHTML = `
+      <ul style="margin:0 0 6px 18px;font-size:0.82rem;">${t.checks.map(([c, ok]) => `<li>${ok ? "✅" : "❌"} ${escHtml(c)}</li>`).join("")}</ul>
+      <div style="font-size:0.82rem;margin-bottom:6px;">Fee ${(t.variants[0].fee / 1e6).toFixed(6)} ada, paid from <code>${escHtml(t.payFrom)}</code> (also the collateral). Epoch ${t.epoch}.</div>
+      <div style="font-size:0.82rem;margin-bottom:4px;">The two signers are written into the transaction, so there is one file per pair. Send the members the file for the pair that will sign:</div>
+      ${t.variants.map((v, i) => `<div style="font-size:0.8rem;margin:2px 0;">
+        <button class="archive-restore-btn" ${allOk ? "" : "disabled"} onclick="downloadVoteTx(${i})">⬇ Signers ${v.signers.map(short).join(" + ")}</button>
+        <code style="font-size:0.75rem;">tx ${escHtml(v.txId)}</code></div>`).join("")}
+      <div style="font-size:0.78rem;color:#777;margin-top:6px;">Unsigned. Nothing has been signed or submitted. The administrator also signs (fee input).</div>`;
+  } catch (e) {
+    box.innerHTML = `<div style="font-size:0.85rem;color:#b71c1c;">Could not build the transaction: ${escHtml(e.message)}</div>`;
+  }
+}
+function downloadVoteTx(i) {
+  const v = window._voteTx.variants[i];
+  const blob = new Blob([JSON.stringify(v.envelope, null, 4) + "\n"], { type: "application/json" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+  a.download = `vote-${v.txId.slice(0, 8)}-${v.signers.map(h => h.slice(0, 4)).join("-")}.tx`; a.click();
+}
+
+// ─── Cast the member's vote ────────────────────────────────────────────────────
+let castState = null;
+const castToken = () => sessionStorage.getItem("tv_token") || "";
+async function castApi(op, payload) {
+  const r = payload === undefined
+    ? await fetch(`/api/vote/${op}?token=${encodeURIComponent(castToken())}`)
+    : await fetch(`/api/vote/${op}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: castToken(), ...payload }) });
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+  return d;
+}
+async function refreshCast() {
+  try { castState = await castApi("status"); renderCast(); }
+  catch (e) { const b = document.getElementById("castBox"); if (b) b.innerHTML = `<div style="font-size:0.85rem;color:#b71c1c;">${escHtml(e.message)}</div>`; }
+}
+async function castDo(op, payload, busy) {
+  const msg = document.getElementById("castMsg");
+  if (msg) msg.innerHTML = `<span style="color:#888;">${escHtml(busy || "Working…")}</span>`;
+  try {
+    const d = await castApi(op, payload || {});
+    const keepWallet = castState && castState.wallet;
+    castState = { ...d, wallet: keepWallet, namesConfigured: castState && castState.namesConfigured };
+    renderCast();
+    if (d.note) document.getElementById("castMsg").innerHTML = `✅ ${escHtml(d.note)}`;
+  } catch (e) {
+    const m = document.getElementById("castMsg"); if (m) m.innerHTML = `<span style="color:#b71c1c;">${escHtml(e.message)}</span>`;
+  }
+}
+async function castDownloadBody() {
+  try {
+    const d = await castApi("body");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(d.envelope, null, 4) + "\n"], { type: "application/json" }));
+    a.download = "body.json"; a.click();
+  } catch (e) { alert(e.message); }
+}
+async function castUpload(input) {
+  for (const f of [...input.files]) await castDo("witness", { name: f.name, text: await f.text() }, `Checking ${f.name}…`);
+  input.value = "";
+}
+async function castChangeVote(slug) {
+  if (!confirm(`Open a vote CHANGE for ${slug}?\n\n${ORG.name} has already voted on this action. If this vote is signed and submitted, it replaces the current vote and rationale on-chain.\n\nNothing reaches the chain until someone clicks Submit; Cancel drops it.`)) return;
+  document.getElementById("castBox").scrollIntoView({ behavior: "smooth", block: "start" });
+  await castDo("start", { change: slug }, `Checking the action, ${ORG.name}'s vote and the file on IPFS…`);
+}
+async function castSubmit() {
+  const votes = castState.votes.map(v => `${v.vote}: ${v.govActionId}`).join("\n");
+  const change = castState.change ? "\n\nTHIS IS A VOTE CHANGE: it replaces " + ORG.name + "'s current vote and rationale on-chain." : "";
+  if (!confirm(`Submit ${ORG.name}'s vote to the chain now?\n\n${votes}${change}\n\nThis cannot be undone.`)) return;
+  await castDo("submit", {}, "Checking once more and submitting…");
+}
+async function castTestDiscord() {
+  const m = document.getElementById("castMsg");
+  try { const d = await castApi("discord-test", {}); m.innerHTML = `✅ ${escHtml(d.note)}`; }
+  catch (e) { m.innerHTML = `<span style="color:#b71c1c;">${escHtml(e.message)}</span>`; }
+}
+function renderCast() {
+  const box = document.getElementById("castBox");
+  if (!box || !castState) return;
+  const st = castState, w = st.wallet || {};
+  const ada = n => n == null ? "?" : (n / 1e6).toFixed(2);
+  const walletLine = `<div style="font-size:0.78rem;color:#777;margin-top:8px;">Fee wallet: <code style="font-size:0.72rem;">${escHtml(w.address || "")}</code>
+    · balance ${ada(w.balance)} ada${w.balance != null && w.balance < 5e6 ? ' <b style="color:#e65100;">— top it up (needs at least 5 ada)</b>' : ""}</div>`;
+  const msg = '<div id="castMsg" style="font-size:0.82rem;margin-top:6px;"></div>';
+  const btn = (label, on, extra = "") => `<button class="archive-restore-btn" onclick="${on}" ${extra}>${label}</button>`;
+  if (!st.open || st.submitted) {
+    box.innerHTML = `${st.submitted ? `<div style="font-size:0.85rem;color:#2e7d32;margin-bottom:6px;">✅ Last vote submitted ${escHtml(new Date(st.submitted.at).toLocaleString())}:
+        <a href="${escHtml(ORG.explorer)}/transaction/${escHtml(st.submitted.txHash)}" target="_blank">${escHtml(st.submitted.txHash.slice(0, 16))}…</a></div>` : ""}
+      ${btn("🗳 Start a vote for all pending rationales", "castDo('start', {}, 'Checking open actions and votes, and each file on IPFS…')")}
+      ${currentUser && currentUser.admin ? btn("💬 Send a test message to Discord", "castTestDiscord()") : ""}
+      <span style="font-size:0.8rem;color:#999;margin-left:6px;">every uploaded rationale whose action is open and not yet voted on</span>${msg}${walletLine}`;
+    return;
+  }
+  const changeBanner = st.change ? `<div style="background:#fff3e0;border:1px solid #ffcc80;border-radius:6px;padding:8px 10px;margin-bottom:8px;font-size:0.84rem;color:#e65100;"><b>🔁 Vote change.</b> ${escHtml(ORG.name)} has already voted on this action. Submitting replaces that vote and its rationale on-chain. To practise without changing anything, stop before Submit and click Cancel.</div>` : "";
+  const votes = `<ul style="margin:0 0 8px 18px;font-size:0.78rem;font-family:monospace;word-break:break-all;">${st.votes.map(v => `<li>${escHtml(v.vote)}: ${escHtml(v.govActionId)}</li>`).join("")}</ul>`;
+  const claims = st.claims.map(c => `${escHtml(c.name)}${c.mine ? " (you)" : ""}`).join(" and ");
+  let step;
+  if (!st.tx) {
+    step = `<div style="font-size:0.85rem;font-weight:600;">1. Who signs? ${(st.required ?? 2) === 1 ? "The first" : `The first ${st.required ?? 2}`} to say so.${st.needText === "More signers needed." || ORG.credentialType === "native-script" ? " (Any set of keys that satisfies the script works.)" : ""}</div>
+      <div style="font-size:0.82rem;margin:4px 0;">${st.claims.length ? `So far: ${claims}. ${escHtml(st.needText || `${(st.required ?? 2) - st.claims.length} more needed.`)}` : "Nobody yet."}</div>
+      ${st.myClaim ? btn("↩ Step back", "castDo('unclaim')") :
+        st.namesConfigured ? btn("✋ I'll sign", "castDo('claim', {}, 'Building body.json…')") :
+        `<input id="castKey" placeholder="your voting key hash (56 hex)" style="width:420px;font-family:monospace;font-size:0.8rem;padding:3px;"> ${btn("✋ I'll sign", "castDo('claim', {keyHash: document.getElementById('castKey').value.trim()}, 'Building body.json…')")}`}`;
+  } else {
+    const sig = st.tx.signers.map(s => `${s.signed ? "✅" : "⏳"} ${escHtml(s.name)}`).join(" &nbsp; ");
+    step = `<div style="font-size:0.85rem;font-weight:600;">Signers: ${claims}</div>
+      <ul style="margin:2px 0 6px 18px;font-size:0.8rem;">${st.tx.checks.map(([c, ok]) => `<li>${ok ? "✅" : "❌"} ${escHtml(c)}</li>`).join("")}</ul>
+      <div style="font-size:0.85rem;font-weight:600;margin-top:6px;">2. Sign body.json in the cold environment</div>
+      ${btn("⬇ body.json", "castDownloadBody()")} <code style="font-size:0.72rem;color:#777;">tx ${escHtml(st.tx.txId.slice(0, 16))}… · fee ${ada(st.tx.fee)} ada (paid by the tool)</code>
+      <div style="font-size:0.85rem;font-weight:600;margin-top:8px;">3. Upload your .witness file</div>
+      <input type="file" accept=".witness,.json" multiple onchange="castUpload(this)">
+      <div style="font-size:0.85rem;margin-top:6px;">${sig}</div>
+      ${st.myClaim ? `<div style="margin-top:4px;">${btn("↩ Step back (makes a new body.json for the next volunteer)", "castDo('unclaim')")}</div>` : ""}
+      <div style="font-size:0.85rem;font-weight:600;margin-top:8px;">4. Submit</div>
+      ${btn("🚀 Submit the vote", "castSubmit()", st.ready ? "" : "disabled")}
+      <span style="font-size:0.78rem;color:#777;">${st.ready ? "all signatures are in" : "waiting for signatures"}</span>`;
+  }
+  box.innerHTML = changeBanner + `<div style="border:1px solid ${st.ready ? "#2e7d32" : "#1565c0"};border-radius:8px;padding:10px;background:${st.ready ? "#f1f8e9" : "#e3f2fd"};">
+      <div style="font-weight:600;margin-bottom:4px;">${st.votes.length} vote${st.votes.length > 1 ? "s" : ""} to cast</div>${votes}${step}${msg}
+      <div style="margin-top:10px;">${btn("↻ Refresh", "refreshCast()")} ${btn("✕ Cancel", "confirm('Cancel this vote? Claims and signatures are dropped.') && castDo('cancel')")}</div>
+    </div>${walletLine}`;
+}
+
+function groupLine(g) {
+  if (!g) return "";
+  if (g.type === "single-key") return `<div style="font-size:0.82rem;margin:4px 0;">Hot credential: <b>one key</b>. Its holder signs.</div>`;
+  if (g.type === "native-script") return `<div style="font-size:0.82rem;margin:4px 0;">Hot credential: <b>native script with ${g.keyHashes.length} keys; ${g.threshold} signature${g.threshold === 1 ? "" : "s"} needed</b> (checked against the script).</div>`;
+  return `<div style="font-size:0.82rem;margin:4px 0;">Voting group on-chain: <b>${g.keyHashes.length} members, any ${g.threshold} can sign</b>. The administrator lists all of them; whoever signs first counts.</div>`;
+}
+
+function renderPackage(p, preId) {
+    const iv = p.internalVote || {};
+    const row = (k, v) => `<tr><td style="padding:2px 10px 2px 0;color:#666;white-space:nowrap;vertical-align:top;">${k}</td><td style="font-family:monospace;word-break:break-all;">${v}</td></tr>`;
+    return `
+      <div style="border:1px solid ${p.ready ? "#2e7d32" : "#e65100"};border-radius:8px;padding:10px;background:${p.ready ? "#f1f8e9" : "#fff3e0"};">
+        <div style="font-weight:600;margin-bottom:6px;">${p.ready ? "✅ Ready for the administrator" : "⚠️ Check before building the transaction"}</div>
+        ${p.problems.length ? "<ul style='margin:0 0 8px 18px;font-size:0.85rem;'>" + p.problems.map(x => `<li>${escHtml(x)}</li>`).join("") + "</ul>" : ""}
+        <table style="font-size:0.82rem;border-collapse:collapse;">
+          ${row("Governance action", escHtml(p.govActionId))}
+          ${row("Transaction / index", `${escHtml(p.txId)} / ${p.index}`)}
+          ${row("Vote", escHtml(p.vote || "— decide —"))}
+          ${row("Internal vote", `Yes ${iv.constitutional||0} · No ${iv.unconstitutional||0} · Abstain ${iv.abstain||0} · Did not vote ${iv.didNotVote||0} · Against vote ${iv.againstVote||0}`)}
+          ${row("Anchor URL", escHtml(p.anchorUrl))}
+          ${row("Anchor hash", escHtml(p.anchorHash))}
+          ${row("IPFS check", escHtml(p.ipfs.note))}
+          ${row("Hot credential", `${p.hotCredential.script ? "script" : "key"} ${escHtml(p.hotCredential.hex)}${p.hotCredential.checked ? " (checked on-chain)" : " (stored value)"}`)}
+        </table>
+        ${groupLine(p.group)}
+        <div style="margin-top:8px;font-size:0.82rem;color:#666;">${ORG.credentialType === "credential-manager" ? "credential-manager commands (file paths as in its manual; adjust to your setup)." : "cardano-cli commands (fill in your own UTxO, address and key files)."} Signing and submitting stay with the administrator and the members:</div>
+        <pre id="${preId}" style="background:#263238;color:#eceff1;padding:8px;border-radius:6px;overflow-x:auto;font-size:0.78rem;margin:4px 0;">${escHtml(p.command)}</pre>
+        <button class="archive-restore-btn" onclick="navigator.clipboard.writeText(document.getElementById('${preId}').textContent).then(()=>this.textContent='✓ Copied')">📋 Copy commands</button>
+      </div>`;
+}
+
+async function restoreFromArchive(slug) {
+  if (!confirm(`Restore "${slug}" from archive?\n\nThis will move the markdown and JSON files back to the active folder so they can be edited and re-uploaded.`)) return;
+  const token = sessionStorage.getItem("tv_token") || "";
+  try {
+    const r = await fetch("/api/archive/restore", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token, slug })
+    });
+    const d = await r.json();
+    if (!d.ok) throw new Error(d.error || "Restore failed");
+    showBanner("success", `✓ "${slug}" restored — it will appear in the active file list.`);
+    await Promise.all([refreshArchive(), refreshPending(), refreshMdList()]);
+  } catch(err) {
+    showBanner("error", "Restore failed: " + err.message);
+  }
+}
+
+// ─── Batch upload ─────────────────────────────────────────────────────────────
+function termLine(text, cls) {
+  const term=document.getElementById("terminal");
+  const line=document.createElement("div"); line.className="tl"+(cls?" "+cls:""); line.textContent=text;
+  term.appendChild(line); term.scrollTop=term.scrollHeight;
+}
+
+async function uploadAll() {
+  const btn=document.getElementById("uploadAllBtn"), term=document.getElementById("terminal");
+  btn.disabled=true; btn.textContent="Uploading…";
+  term.innerHTML=""; term.style.display="block";
+  document.getElementById("results").style.display="none";
+  const cursor=document.createElement("span"); cursor.className="terminal-cursor"; term.appendChild(cursor);
+  const es=new EventSource(`/api/upload-all?token=${encodeURIComponent(sessionStorage.getItem("tv_token")||"")}`);
+  es.addEventListener("line", e=>{cursor.remove(); termLine(JSON.parse(e.data)); term.appendChild(cursor); term.scrollTop=term.scrollHeight;});
+  es.addEventListener("err",  e=>{cursor.remove(); termLine(JSON.parse(e.data),"err"); term.appendChild(cursor); term.scrollTop=term.scrollHeight;});
+  es.addEventListener("links", e=>{
+    const links=JSON.parse(e.data);
+    const msg=[`**${ORG.name} — Rationale Links**`,"","**Raw (ipfs://) — use this as the anchor URL**",links.raw,"","**IPFS.io**",links.ipfsio,"","**Dweb.link**",links.dweb].join("\n");
+    document.getElementById("discordBox").value=msg;
+    document.getElementById("results").style.display="block";
+  });
+  es.addEventListener("done", e=>{
+    cursor.remove(); termLine(JSON.parse(e.data),"done"); es.close();
+    refreshCast();   // the upload opens the vote for signing
+    btn.disabled=false; btn.textContent="🚀 Upload All"; refreshPending(); refreshArchive();
+    document.getElementById("archiveSection").open=true; // new upload: show it and its vote package
+  });
+  es.addEventListener("stop", e=>{
+    cursor.remove(); termLine(JSON.parse(e.data),"err"); es.close();
+    btn.disabled=false; btn.textContent="🚀 Upload All";
+  });
+  es.onerror=()=>{
+    cursor.remove(); termLine("Connection lost — is server.js running?","err"); es.close();
+    btn.disabled=false; btn.textContent="🚀 Upload All";
+  };
+}
+
+// ─── Copy Discord ─────────────────────────────────────────────────────────────
+function copyDiscord() {
+  const text=document.getElementById("discordBox").value;
+  const btn=document.getElementById("copyDiscordBtn");
+  navigator.clipboard.writeText(text).catch(()=>{
+    const el=document.createElement("textarea"); el.value=text; document.body.appendChild(el); el.select(); document.execCommand("copy"); document.body.removeChild(el);
+  });
+  btn.textContent="✓ Copied!"; btn.classList.add("copied");
+  setTimeout(()=>{btn.textContent="Copy for Discord"; btn.classList.remove("copied");},2500);
+}
+
+
+
+// ─── Admin: reset member password ────────────────────────────────────────────
+function renderResetTable() {
+  const table = document.getElementById("resetTable");
+  if (!table) return;
+  table.innerHTML = members
+    .filter(m => m.id !== currentUser.id)   // no point resetting your own via this panel
+    .map(m => `
+      <tr>
+        <td style="padding:6px 0;font-weight:600;color:#333;width:120px;">${escHtml(m.name)}</td>
+        <td style="padding:6px 0;">
+          <button class="key-action-btn" onclick="resetMemberPassword('${m.id}','${escHtml(m.name)}')">
+            Reset to default
+          </button>
+        </td>
+      </tr>`).join("");
+}
+
+async function resetMemberPassword(targetUserId, targetName) {
+  const status = document.getElementById("resetStatus");
+  if (!confirm(`Reset ${targetName}'s password back to the default password?`)) return;
+  const token = sessionStorage.getItem("tv_token") || "";
+  try {
+    const r = await fetch("/api/auth/reset-password", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token, targetUserId })
+    });
+    const d = await r.json();
+    if (!d.ok) throw new Error(d.error || "Failed");
+    status.textContent = `✓ ${targetName}'s password reset to the default password.`;
+    status.style.color = "#2e7d32";
+  } catch(e) {
+    status.textContent = "Error: " + e.message;
+    status.style.color = "#b71c1c";
+  }
+  setTimeout(() => { status.textContent = ""; }, 4000);
+}
+
+// ─── Signature image ──────────────────────────────────────────────────────────
+let signatureCid = "";
+
+function loadSignatureUi(cid) {
+  signatureCid = cid || "";
+  const previewWrap = document.getElementById("sigPreviewWrap");
+  const noneMsg     = document.getElementById("sigNoneMsg");
+  if (signatureCid) {
+    const sigImg = document.getElementById("sigPreviewImg");
+    sigImg.onerror = () => { sigImg.onerror = null; sigImg.src = `https://ipfs.io/ipfs/${signatureCid}`; };
+    sigImg.src = `https://ipfs.filebase.io/ipfs/${signatureCid}`;
+    document.getElementById("sigCidText").textContent = signatureCid;
+    previewWrap.style.display = "block";
+    noneMsg.style.display = "none";
+  } else {
+    previewWrap.style.display = "none";
+    noneMsg.style.display = "block";
+  }
+}
+
+// ─── Draft status ─────────────────────────────────────────────────────────────
+let currentFileStatus = "draft";
+
+function renderStatusBar(status) {
+  currentFileStatus = status || "draft";
+  document.getElementById("statusBar").style.display = "flex";
+  ["draft","review","approved"].forEach(s => {
+    const pill = document.getElementById("sp" + s.charAt(0).toUpperCase() + s.slice(1));
+    pill.className = "status-pill" + (s === currentFileStatus ? " active-" + s : "");
+  });
+}
+
+function clearStatusBar() {
+  currentFileStatus = "draft";
+  document.getElementById("statusBar").style.display = "none";
+}
+
+async function loadFileStatus(filename) {
+  if (!filename) { clearStatusBar(); return; }
+  try {
+    const r = await fetch(`/api/status?file=${encodeURIComponent(filename)}`);
+    const d = await r.json();
+    renderStatusBar(d.status || "draft");
+  } catch { renderStatusBar("draft"); }
+}
+
+async function setStatus(status) {
+  if (!mdCurrentFile) return;
+  const token = sessionStorage.getItem("tv_token") || "";
+  try {
+    await fetch("/api/status", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token, file: mdCurrentFile, status })
+    });
+    renderStatusBar(status);
+    await refreshMdList();
+  } catch(e) { console.error("Status update failed:", e); }
+}
+
+// ─── Comments ─────────────────────────────────────────────────────────────────
+function relTimeComment(iso) {
+  const d = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
+  if (d < 60)    return "just now";
+  if (d < 3600)  return `${Math.floor(d/60)}m ago`;
+  if (d < 86400) return `${Math.floor(d/3600)}h ago`;
+  return new Date(iso).toLocaleDateString("no-NO", { day:"2-digit", month:"short" });
+}
+
+function renderCommentList(comments) {
+  const list  = document.getElementById("commentList");
+  const count = document.getElementById("commentCount");
+  if (!comments || comments.length === 0) {
+    list.innerHTML = '<div class="comment-empty">No comments yet — be the first.</div>';
+    count.textContent = "";
+  } else {
+    count.textContent = `(${comments.length})`;
+    list.innerHTML = comments.map(c => `
+      <div class="comment-item">
+        <div class="comment-header">
+          <span class="comment-author">${escHtml(c.userName)}</span>
+          <span class="comment-time">${relTimeComment(c.timestamp)}</span>
+        </div>
+        <div class="comment-text">${escHtml(c.text)}</div>
+      </div>`).join("");
+    list.scrollTop = list.scrollHeight;
+  }
+}
+
+async function loadComments(filename) {
+  if (!filename) { clearComments(); return; }
+  document.getElementById("commentPanel").style.display = "block";
+  try {
+    const r = await fetch(`/api/comments?file=${encodeURIComponent(filename)}`);
+    const { comments } = await r.json();
+    renderCommentList(comments || []);
+  } catch { renderCommentList([]); }
+}
+
+function clearComments() {
+  document.getElementById("commentPanel").style.display = "none";
+  document.getElementById("commentList").innerHTML = '<div class="comment-empty">No comments yet.</div>';
+  document.getElementById("commentCount").textContent = "";
+  document.getElementById("commentInput").value = "";
+}
+
+async function submitComment() {
+  if (!mdCurrentFile) return;
+  const input = document.getElementById("commentInput");
+  const btn   = document.getElementById("commentSubmitBtn");
+  const text  = input.value.trim();
+  if (!text) return;
+  const token = sessionStorage.getItem("tv_token") || "";
+  btn.disabled = true;
+  try {
+    const r = await fetch("/api/comments", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token, file: mdCurrentFile, text })
+    });
+    const d = await r.json();
+    if (!d.ok) throw new Error(d.error);
+    input.value = "";
+    await loadComments(mdCurrentFile);
+  } catch(e) { console.error("Comment failed:", e); }
+  btn.disabled = false;
+}
+
+// ─── Change password ──────────────────────────────────────────────────────────
+async function changePassword() {
+  const newPassword = document.getElementById("newPassword").value;
+  const status      = document.getElementById("pwStatus");
+  const token       = sessionStorage.getItem("tv_token") || "";
+  if (!newPassword || newPassword.length < 4) {
+    status.textContent = "Password must be at least 4 characters.";
+    status.style.color = "#b71c1c"; return;
+  }
+  try {
+    const r = await fetch("/api/auth/password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token, newPassword })
+    });
+    const d = await r.json();
+    if (!d.ok) throw new Error(d.error || "Failed");
+    document.getElementById("newPassword").value = "";
+    status.textContent = "✓ Password updated."; status.style.color = "#2e7d32";
+  } catch(e) { status.textContent = "Error: " + e.message; status.style.color = "#b71c1c"; }
+}
+
+// ─── Import Markdown (Step 2 fallback) ───────────────────────────────────────
+function importMarkdown(e){
+  const file=e.target.files[0]; if(!file)return;
+  const reader=new FileReader();
+  reader.onload=ev=>{
+    try{
+      parseMd(ev.target.result);
+      // Auto-fill filename from file
+      document.getElementById("mdFilename").value = file.name.replace(/\.md$/i,"");
+      mdCurrentFile = null;
+      document.getElementById("mdFileSelect").value = "";
+      document.getElementById("mdDeleteBtn").disabled = true;
+      document.getElementById("step1FileLabel").textContent = file.name + " (imported)";
+      showBanner("success",`Loaded: ${file.name} — form populated above.`);
+    }catch(err){showBanner("error",`Parse error: ${err.message}`);}
+  };
+  reader.readAsText(file); e.target.value="";
+}
+
+// ─── Version History ──────────────────────────────────────────────────────────
+let histVersions = [];
+let histActiveV  = null;
+
+function relTime(iso) {
+  const d = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
+  if (d < 60)   return "just now";
+  if (d < 3600) return `${Math.floor(d/60)}m ago`;
+  if (d < 86400) return `${Math.floor(d/3600)}h ago`;
+  if (d < 7*86400) return `${Math.floor(d/86400)}d ago`;
+  return new Date(iso).toLocaleDateString();
+}
+
+async function loadVersionHistory(filename) {
+  if (!filename) { clearVersionHistory(); return; }
+  try {
+    const r = await fetch(`/api/versions?file=${encodeURIComponent(filename)}`);
+    histVersions = (await r.json()).versions || [];
+  } catch { histVersions = []; }
+  renderVersionSidebar();
+  // Show/hide history button
+  document.getElementById("histToggleBtn").style.display = histVersions.length ? "" : "none";
+  document.getElementById("histFileLabel").textContent = filename;
+}
+
+function clearVersionHistory() {
+  histVersions = []; histActiveV = null;
+  renderVersionSidebar();
+  document.getElementById("histToggleBtn").style.display = "none";
+  document.getElementById("histDiff").innerHTML = `<div class="hist-diff-placeholder">Select a version on the left to see what changed.</div>`;
+  const panel = document.getElementById("histPanel");
+  panel.classList.remove("open");
+  document.getElementById("histToggleBtn").classList.remove("active");
+}
+
+function renderVersionSidebar() {
+  const el = document.getElementById("histSidebar");
+  if (!histVersions.length) { el.innerHTML = `<div class="hist-empty">No versions yet.</div>`; return; }
+  el.innerHTML = histVersions.map((v, i) => `
+    <div class="hist-ver-item${v.v === histActiveV ? " active" : ""}" onclick="selectVersion(${v.v})">
+      <div class="hist-ver-num">v${v.v}${i === 0 ? `<span class="hist-ver-badge">latest</span>` : ""}</div>
+      <div class="hist-ver-who">${escHtml(v.userName || "Unknown")}</div>
+      <div class="hist-ver-when">${relTime(v.timestamp)}</div>
+    </div>`).join("");
+}
+
+function toggleHistory() {
+  const panel = document.getElementById("histPanel");
+  const btn   = document.getElementById("histToggleBtn");
+  const open  = panel.classList.toggle("open");
+  btn.classList.toggle("active", open);
+  btn.textContent = open ? "✕ History" : "📜 History";
+}
+
+async function selectVersion(v) {
+  histActiveV = v;
+  renderVersionSidebar();
+  const diffEl = document.getElementById("histDiff");
+  diffEl.innerHTML = `<div class="hist-diff-placeholder">Loading…</div>`;
+  try {
+    const [verRes, curRes] = await Promise.all([
+      fetch(`/api/version?file=${encodeURIComponent(mdCurrentFile)}&v=${v}`),
+      fetch(`/api/markdown?file=${encodeURIComponent(mdCurrentFile)}`)
+    ]);
+    const verData = await verRes.json();
+    const curData = await curRes.json();
+    if (!verData.content) throw new Error("Version not found");
+    const vInfo = histVersions.find(x => x.v === v);
+    renderDiffPanel(verData, vInfo, curData.content || "");
+  } catch(e) {
+    diffEl.innerHTML = `<div class="hist-diff-placeholder">Error: ${escHtml(e.message)}</div>`;
+  }
+}
+
+function renderDiffPanel(verData, vInfo, currentContent) {
+  const diff   = computeDiff(verData.content, currentContent);
+  const isLatest = histVersions.length > 0 && histVersions[0].v === verData.v;
+  const when   = vInfo ? relTime(vInfo.timestamp) : "";
+  const who    = vInfo ? escHtml(vInfo.userName || "Unknown") : "Unknown";
+  const hasChanges = diff.some(d => d.t !== "=");
+
+  let html = `<div class="diff-header">
+    <span>v${verData.v} by <strong>${who}</strong> · ${when}${isLatest ? " <em style='color:#2e7d32'>(latest saved)</em>" : " → compared to latest"}</span>
+    ${!isLatest ? `<button class="diff-restore-btn" onclick="restoreVersion(${verData.v})">⏪ Restore this version</button>` : ""}
+  </div>`;
+
+  if (!hasChanges) {
+    html += `<div class="diff-no-changes">✓ No differences — this version matches the current saved file.</div>`;
+  } else {
+    html += `<div class="diff-lines">`;
+    // Context collapse: show 3 ctx lines around changes, collapse the rest
+    const CONTEXT = 3;
+    const lines = diff;
+    let lineNum = 0;
+    let i = 0;
+    while (i < lines.length) {
+      const op = lines[i];
+      if (op.t === "=") {
+        // Look ahead: is there a change within CONTEXT lines?
+        let showThis = false;
+        for (let k = 1; k <= CONTEXT && i+k < lines.length; k++) {
+          if (lines[i+k].t !== "=") { showThis = true; break; }
+        }
+        // Look behind
+        for (let k = 1; k <= CONTEXT && i-k >= 0; k++) {
+          if (lines[i-k].t !== "=") { showThis = true; break; }
+        }
+        if (showThis) {
+          if (op.t !== "-") lineNum++;
+          html += diffLine("ctx", lineNum, op.v);
+        } else {
+          // Count how many consecutive unchanged lines to collapse
+          let j = i;
+          while (j < lines.length && lines[j].t === "=") j++;
+          const count = j - i;
+          if (count > 0) html += `<div class="diff-collapse" onclick="expandCollapsed(this,${i},${j})" data-from="${i}" data-to="${j}">··· ${count} unchanged line${count>1?"s":""} ···</div>`;
+          lineNum += count;
+          i = j; continue;
+        }
+      } else if (op.t === "-") {
+        html += diffLine("del", "", op.v);
+      } else {
+        lineNum++;
+        html += diffLine("add", lineNum, op.v);
+      }
+      i++;
+    }
+    html += `</div>`;
+  }
+  document.getElementById("histDiff").innerHTML = html;
+  // Store diff for expand
+  document.getElementById("histDiff")._diff = diff;
+}
+
+function diffLine(cls, num, text) {
+  return `<div class="diff-line ${cls}"><span class="diff-line-num">${num}</span><span class="diff-line-text">${escHtml(text)}</span></div>`;
+}
+
+function expandCollapsed(el, from, to) {
+  const diff = document.getElementById("histDiff")._diff;
+  if (!diff) return;
+  let html = "";
+  for (let i = from; i < to; i++) html += diffLine("ctx", i+1, diff[i].v);
+  el.outerHTML = html;
+}
+
+async function restoreVersion(v) {
+  const vd = await (await fetch(`/api/version?file=${encodeURIComponent(mdCurrentFile)}&v=${v}`)).json();
+  if (!vd.content) { alert("Could not load version."); return; }
+  if (!confirm(`Restore v${v}? This will overwrite the form with that version's content. You'll need to save to make it permanent.`)) return;
+  parseMd(vd.content);
+  mdSetStatus("ok", `↩ Restored v${v} into form — save to apply.`);
+}
+
+// ── LCS-based line diff ───────────────────────────────────────────────────────
+function computeDiff(oldText, newText) {
+  const a = (oldText || "").split("\n");
+  const b = (newText || "").split("\n");
+  const m = a.length, n = b.length;
+  // LCS DP (backwards to keep stack small)
+  const dp = Array.from({length: m+1}, () => new Int32Array(n+1));
+  for (let i = m-1; i >= 0; i--)
+    for (let j = n-1; j >= 0; j--)
+      dp[i][j] = a[i] === b[j] ? dp[i+1][j+1]+1 : Math.max(dp[i+1][j], dp[i][j+1]);
+  const ops = [];
+  let i = 0, j = 0;
+  while (i < m && j < n) {
+    if (a[i] === b[j])          { ops.push({t:"=", v:a[i]}); i++; j++; }
+    else if (dp[i+1][j] >= dp[i][j+1]) { ops.push({t:"-", v:a[i]}); i++; }
+    else                        { ops.push({t:"+", v:b[j]}); j++; }
+  }
+  while (i < m) ops.push({t:"-", v:a[i++]});
+  while (j < n) ops.push({t:"+", v:b[j++]});
+  return ops;
+}
+
+function parseMd(text){
+  let body=text;
+  const fmMatch=text.match(/^---\r?\n([\s\S]*?)\r?\n---/); let fm={};
+  if(fmMatch){
+    fmMatch[1].split(/\r?\n/).forEach(line=>{const m=line.match(/^(\w+):\s*(.*)/);if(m)fm[m[1].toLowerCase()]=m[2].trim();});
+    body=text.slice(fmMatch[0].length);
+  }
+  set("govActionId",fm.govactionid||""); set("authorName",fm.authorname||ORG.authorName);
+  const sections={};
+  body.split(/^## /m).forEach(part=>{const nl=part.indexOf("\n");if(nl===-1)return;sections[part.slice(0,nl).trim().toLowerCase()]=part.slice(nl+1).trim();});
+  const lookup=(...keys)=>{for(const k of keys)if(sections[k]!==undefined)return sections[k];return"";};
+  set("summary",lookup("summary"));
+  set("statement",lookup("rationale statement","rationalestatement"));
+  set("discussion",lookup("precedent discussion","precedentdiscussion"));
+  set("counterarguments",lookup("counterargument discussion","counterargumentdiscussion"));
+  set("conclusion",lookup("conclusion"));
+  // (internal votes are now stored server-side per member — no legacy inputs to populate)
+  const rs=lookup("references"); const parsed=rs?parseRefTable(rs):[];
+  refs=parsed.length?parsed:[{type:"RelevantArticles",label:"",url:""}]; renderRefs();
+}
+
+function parseRefTable(text){
+  const valid=["RelevantArticles","GovernanceMetadata","Other"];
+  return text.split(/\r?\n/).filter(l=>l.trim().startsWith("|")&&!l.match(/^\|\s*[-:]+/))
+    .map(row=>{const cells=row.split("|").map(c=>c.trim()).filter((_,i,a)=>i>0&&i<a.length-1);if(cells.length<3)return null;const[rt,label,uri]=cells;return{type:valid.includes(rt)?rt:"Other",label,url:uri};})
+    .filter(r=>r&&r.label.toLowerCase()!=="label"&&(r.label||r.url));
+}
+
+function showBanner(type,msg){
+  ["importBanner","errorBanner"].forEach(id=>document.getElementById(id).style.display="none");
+  if(type==="success"){document.getElementById("importBannerText").textContent=msg;document.getElementById("importBanner").style.display="flex";}
+  else{document.getElementById("errorBannerText").textContent=msg;document.getElementById("errorBanner").style.display="flex";}
+}
+
+// ── Markdown → HTML (headings, bold/italic/code, lists, > callouts, tables) ──
+// Escapes all text first, so field content can never inject markup.
+function mdToHtml(src) {
+  const esc = s => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+  const inline = s => esc(s)
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/(^|[^*\w])\*(?!\s)([^*]+?)\*(?![*\w])/g, "$1<em>$2</em>");
+  const cells = l => {
+    let t = l.trim();
+    if (t.startsWith("|")) t = t.slice(1);
+    if (t.endsWith("|") && !t.endsWith("\\|")) t = t.slice(0, -1);
+    return t.split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, "|"));
+  };
+  const isSep = l => /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(l);
+  const block = /^(#{1,6}\s|>|\s*[-*+]\s|\s*\d+[.)]\s|\s*\|)/;
+  const lines = String(src || "").replace(/\r/g, "").split("\n");
+  const out = [];
+  let i = 0, m;
+  while (i < lines.length) {
+    const l = lines[i];
+    if (!l.trim()) { i++; continue; }
+    if ((m = l.match(/^(#{1,6})\s+(.*)$/))) {
+      const n = Math.max(3, m[1].length);                 // field headings sit below the section heading
+      out.push(`<h${n}>${inline(m[2])}</h${n}>`); i++; continue;
+    }
+    if (l.trim().startsWith("|") && i + 1 < lines.length && isSep(lines[i + 1])) {
+      const head = cells(l);
+      const al = cells(lines[i + 1]).map(c => c.startsWith(":") && c.endsWith(":") ? "center" : c.endsWith(":") ? "right" : "");
+      i += 2;
+      const rows = [];
+      while (i < lines.length && lines[i].trim().startsWith("|")) { rows.push(cells(lines[i])); i++; }
+      const cell = (tag, c, j) => `<${tag}${al[j] ? ` style="text-align:${al[j]}"` : ""}>${inline(c || "")}</${tag}>`;
+      out.push(`<div class="md-table"><table><thead><tr>${head.map((c, j) => cell("th", c, j)).join("")}</tr></thead><tbody>` +
+        rows.map(r => `<tr>${head.map((_, j) => cell("td", r[j], j)).join("")}</tr>`).join("") + `</tbody></table></div>`);
+      continue;
+    }
+    if (/^>\s?/.test(l)) {
+      const b = [];
+      while (i < lines.length && /^>\s?/.test(lines[i])) { b.push(lines[i].replace(/^>\s?/, "")); i++; }
+      out.push(`<blockquote>${mdToHtml(b.join("\n"))}</blockquote>`); continue;
+    }
+    if (/^\s*[-*+]\s+/.test(l)) {
+      const it = [];
+      while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) { it.push(lines[i].replace(/^\s*[-*+]\s+/, "")); i++; }
+      out.push(`<ul>${it.map(x => `<li>${inline(x)}</li>`).join("")}</ul>`); continue;
+    }
+    if (/^\s*\d+[.)]\s+/.test(l)) {
+      const it = [];
+      while (i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i])) { it.push(lines[i].replace(/^\s*\d+[.)]\s+/, "")); i++; }
+      out.push(`<ol>${it.map(x => `<li>${inline(x)}</li>`).join("")}</ol>`); continue;
+    }
+    if (/^\s*(\*\*\*|---|___)\s*$/.test(l)) { out.push("<hr>"); i++; continue; }
+    const p = [l]; i++;
+    while (i < lines.length && lines[i].trim() && !block.test(lines[i])) { p.push(lines[i]); i++; }
+    out.push(`<p>${p.map(inline).join("<br>")}</p>`);
+  }
+  return out.join("\n");
+}
+
+// ─── Markdown preview ─────────────────────────────────────────────────────────
+function toggleMdPreview() {
+  const panel = document.getElementById("mdPreview");
+  const btn   = document.getElementById("previewToggleBtn");
+  const open  = panel.classList.toggle("open");
+  btn.classList.toggle("active", open);
+  btn.textContent = open ? "✕ Close Preview" : "👁 Preview";
+  if (open) renderMdPreview();
+}
+
+function renderMdPreview() {
+  const govId  = val("govActionId");
+  const author = val("authorName") || ORG.authorName;
+
+  const sections = [
+    { heading: "Summary",                    text: val("summary") },
+    { heading: "Rationale Statement",        text: val("statement") },
+    { heading: "Precedent Discussion",       text: val("discussion") },
+    { heading: "Counterargument Discussion", text: val("counterarguments") },
+    { heading: "Conclusion",                 text: val("conclusion") },
+  ];
+
+  const vc = computeVoteCounts();
+  const voteRows = [
+    ["Yes (Constitutional)",  vc.constitutional],
+    ["No (Unconstitutional)", vc.unconstitutional],
+    ["Abstain",               vc.abstain],
+    ["Did Not Vote",          vc.didNotVote],
+    ["Against Vote",          vc.againstVote],
+  ];
+
+  const validRefs = refs.filter(r => r.label || r.url);
+
+  let html = "";
+
+  // Title / meta header
+  html += `<h1>${escHtml(author)} — Rationale</h1>`;
+  html += `<div class="doc-meta">`;
+  if (govId) html += `<strong>Governance Action:</strong> <code style="font-size:0.8rem;background:#f5f5f5;padding:2px 6px;border-radius:4px;">${escHtml(govId)}</code>`;
+  else       html += `<em>No governance action ID set</em>`;
+  html += `</div>`;
+
+  // Content sections
+  sections.forEach(s => {
+    html += `<h2>${escHtml(s.heading)}</h2>`;
+    if (s.text.trim()) {
+      html += `<div class="md-field">${mdToHtml(s.text)}</div>`;
+    } else {
+      html += `<p class="empty-field">Not filled in.</p>`;
+    }
+  });
+
+  // Internal votes
+  html += `<h2>Internal Votes</h2>`;
+  html += `<table class="vote-table"><tbody>`;
+  voteRows.forEach(([label, count]) => {
+    html += `<tr><td>${escHtml(label)}</td><td>${count}</td></tr>`;
+  });
+  html += `</tbody></table>`;
+
+  // References
+  html += `<h2>References</h2>`;
+  if (validRefs.length) {
+    html += `<table><thead><tr><th>Type</th><th>Label</th><th>URI</th></tr></thead><tbody>`;
+    validRefs.forEach(r => {
+      const uri = r.url.trim();
+      const linkHtml = uri ? `<a href="${escHtml(uri)}" target="_blank" rel="noopener">${escHtml(uri)}</a>` : "";
+      html += `<tr><td>${escHtml(r.type)}</td><td>${escHtml(r.label)}</td><td>${linkHtml}</td></tr>`;
+    });
+    html += `</tbody></table>`;
+  } else {
+    html += `<p class="empty-field">No references added.</p>`;
+  }
+
+  // Signature image
+  if (signatureCid) {
+    html += `<div style="margin-top:32px;padding-top:20px;border-top:1px solid #eee;text-align:right;">`;
+    html += `<img src="https://ipfs.filebase.io/ipfs/${signatureCid}" onerror="this.onerror=null;this.src='https://ipfs.io/ipfs/${signatureCid}'" alt="${escHtml(ORG.name)}" style="max-height:90px;max-width:260px;opacity:0.88;" />`;
+    html += `</div>`;
+  }
+
+  document.getElementById("mdPreviewBody").innerHTML = html;
+}
+
+function escHtml(s) {
+  return String(s || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+// ─── Init ─────────────────────────────────────────────────────────────────────
+gateInit(); // handles session check, member list fetch, and post-login bootstrap
+</script>
+</body>
+</html>

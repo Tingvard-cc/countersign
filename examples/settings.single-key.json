@@ -1,0 +1,10 @@
+{
+  "member": { "name": "Example Key Member", "coldCredentialHex": "<56 hex: the cold credential>" },
+  "network": "mainnet",
+  "people": [
+    { "id": "alex", "name": "Alex", "admin": true, "keyHash": "<56 hex: the hot key's hash>" },
+    { "id": "sam", "name": "Sam" }
+  ],
+  "defaultPassword": "change-me",
+  "credential": { "type": "single-key" }
+}

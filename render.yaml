@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: countersign
+    runtime: node
+    plan: starter          # persistent disk requires a paid instance (starter = ~$7/mo)
+    buildCommand: ""
+    startCommand: node server.js
+    envVars:
+      - key: FILEBASE_KEY
+        sync: false        # Filebase access key (Render dashboard → Environment)
+      - key: FILEBASE_SECRET
+        sync: false        # Filebase secret access key
+      - key: FILEBASE_BUCKET
+        sync: false        # name of the Filebase IPFS bucket
+      - key: PINATA_JWT
+        sync: false        # optional second copy: Pinata API key JWT, scope org:files:write
+      - key: SIGNATURE_CID
+        sync: false        # set this in the Render dashboard → Environment (IPFS CID of the team logo)
+      - key: SIGNERS
+        sync: false        # who holds which voting key: id=<key hash>,id=<key hash>,… (or keyHash per person in settings.json)
+      - key: FEE_SKEY
+        sync: false        # optional: fee wallet key (payment .skey cborHex). If unset, the tool makes one on the disk
+      - key: DISCORD_WEBHOOK
+        sync: false        # optional: Discord channel webhook URL; the tool posts vote progress there
+      - key: DATA_DIR
+        value: /data       # points to the persistent disk below
+    disk:
+      name: rationale-data
+      mountPath: /data
+      sizeGB: 1            # $1/month — stores all markdown and JSON files

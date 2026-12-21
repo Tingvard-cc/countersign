@@ -1,0 +1,2 @@
+# Unix line endings everywhere: the shell scripts must run in bash, also on Windows checkouts
+* text=auto eol=lf
