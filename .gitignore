@@ -11,3 +11,7 @@ devnet/settings.devnet-timelock.json
 # Tingvard's own files, kept locally: real names, and a watcher not yet made generic
 examples/settings.tingvard.json
 scripts/watch_actions.py
+
+# Secret keys, wherever they end up
+*.skey
+*.private

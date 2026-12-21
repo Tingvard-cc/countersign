@@ -5,6 +5,5 @@
     { "id": "alex", "name": "Alex", "admin": true, "keyHash": "<56 hex: the hot key's hash>" },
     { "id": "sam", "name": "Sam" }
   ],
-  "defaultPassword": "change-me",
   "credential": { "type": "single-key" }
 }

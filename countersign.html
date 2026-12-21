@@ -342,6 +342,7 @@
       background: #fafafa; color: #1a1a1a;
       outline: none; transition: border-color 0.15s;
     }
+    #gateChoose .gate-input-row input { border-right: 1.5px solid #ddd; border-radius: 7px; }
     .gate-input-row input:focus { border-color: #1976d2; background: #fff; }
     .gate-input-row input.shake { animation: shake 0.35s ease; border-color: #c62828; }
     .gate-eye {
@@ -423,6 +424,7 @@
       <!-- populated by JS from /api/members -->
     </div>
 
+    <div id="gateLogin" style="width:100%;">
     <div class="gate-field">
       <label for="gateInput">Password</label>
       <div class="gate-input-row">
@@ -431,8 +433,14 @@
         <button class="gate-eye" id="gateEye" onclick="gateToggleVis()" tabindex="-1">👁</button>
       </div>
     </div>
-    <div class="gate-error" id="gateError"></div>
     <button class="gate-btn" id="gateBtn" onclick="gateSubmit()">Unlock</button>
+    </div>
+    <div id="gateChoose" style="display:none;width:100%;">
+      <div class="gate-field"><label for="gateNew">New password (at least 10 characters)</label><div class="gate-input-row"><input type="password" id="gateNew" autocomplete="new-password"></div></div>
+      <div class="gate-field"><label for="gateNew2">The same again</label><div class="gate-input-row"><input type="password" id="gateNew2" autocomplete="new-password" onkeydown="if(event.key==='Enter')gateChoose()"></div></div>
+      <button class="gate-btn" onclick="gateChoose()">Save and continue</button>
+    </div>
+    <div class="gate-error" id="gateError"></div>
   </div>
 </div>
 
@@ -722,6 +730,7 @@
 
 </div><!-- /container -->
 
+<script src="/rationale.js"></script>
 <script>
 // Every call to the server carries the login token, so drafts and votes are never readable without logging in.
 (() => { const f = window.fetch.bind(window);
@@ -735,7 +744,10 @@
   }; })();
 // ─── State ────────────────────────────────────────────────────────────────────
 let currentUser  = null;   // { id, name, admin }
-let currentVotes = {};     // { memberId: "yes"|"no"|"abstain"|"against"|null }
+let currentVotes = {};     // { memberId: "yes"|"no"|"abstain"|"against" }: the votes that count, cast on the saved text
+let votedBy      = {};     // who recorded each vote, if an administrator did it for someone
+let staleVotes   = [];     // members who voted on an earlier text
+let savedId = null, savedForm = "";   // the saved text on the server (its fingerprint), and the form as it was then
 let members      = [];     // populated from /api/members
 let ORG = { name: "", authorName: "", network: "mainnet", explorer: "https://cardanoscan.io" };   // the CC member, from settings.json
 let archivedSlugs   = new Set(); // slugs already uploaded → hidden from Koios list
@@ -771,9 +783,9 @@ async function gateInit() {
   const token = sessionStorage.getItem("tv_token");
   if (token) {
     try {
-      const r = await fetch(`/api/auth/check?token=${token}`);
+      const r = await fetch("/api/auth/check");
       const d = await r.json();
-      if (d.ok && d.user) { currentUser = d.user; onLoggedIn(); return; }
+      if (d.ok && d.user) { currentUser = d.user; d.choose ? askNewPassword() : onLoggedIn(); return; }
     } catch {}
   }
   sessionStorage.removeItem("tv_token");
@@ -797,14 +809,14 @@ async function gateSubmit() {
   try {
     const r = await fetch("/api/auth", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ userId: selectedMemberId, password: input.value })
+      body: JSON.stringify({ userId: selectedMemberId, password: input.value, device: localStorage.getItem("cs_browser_" + selectedMemberId) || undefined })
     });
     const d = await r.json();
     if (d.ok) {
-      sessionStorage.setItem("tv_token", d.token);
+      sessionStorage.setItem("tv_token", d.token); localStorage.setItem("cs_browser_" + d.user.id, d.device);
       currentUser = d.user;
-      errEl.textContent = "";
-      onLoggedIn();
+      errEl.textContent = ""; input.value = "";
+      d.choose ? askNewPassword() : onLoggedIn();
     } else {
       errEl.textContent = d.error || "Incorrect password.";
       input.classList.remove("shake"); void input.offsetWidth; input.classList.add("shake");
@@ -834,7 +846,26 @@ function onLoggedIn() {
   }).catch(()=>{});
 }
 
+// The first login is with a one-time password. Nothing else works until the person has chosen their own.
+function askNewPassword() {
+  document.getElementById("gateSub").textContent = `Welcome, ${currentUser.name}. Choose your own password.`;
+  document.getElementById("gateLogin").style.display = "none";
+  document.getElementById("gateChoose").style.display = "block";
+  document.getElementById("gateNew").focus();
+}
+async function gateChoose() {
+  const a = document.getElementById("gateNew").value, b = document.getElementById("gateNew2").value, err = document.getElementById("gateError");
+  if (a.length < 10) { err.textContent = "Use at least 10 characters."; return; }
+  if (a !== b) { err.textContent = "The two passwords are different."; return; }
+  try {
+    const r = await fetch("/api/auth/password", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ newPassword: a }) });
+    const d = await r.json(); if (!r.ok) throw new Error(d.error);
+    location.reload();
+  } catch (e) { err.textContent = e.message; }
+}
+
 function logout() {
+  if (sessionStorage.getItem("tv_token")) fetch("/api/auth/logout", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", keepalive: true }).catch(() => {});
   sessionStorage.removeItem("tv_token");
   sessionStorage.removeItem("tv_user");
   location.reload();
@@ -867,11 +898,17 @@ function renderVotePanel() {
   }
   if (!currentUser) return;
 
+  const edited = formChanged();
   // Aggregate counts (used by everyone)
   const counts = computeVoteCounts();
   const totalVoted = members.filter(m => currentVotes[m.id]).length;
 
-  let html = "";
+  let html = edited ? `<div style="font-size:0.84rem;color:#b45309;">You have changes that aren't saved. Votes are for the saved text, so save first.</div>` : "";
+  if (staleVotes.length) html += `<div style="font-size:0.84rem;color:#b45309;">The text changed after ${staleVotes.map(id => escHtml((members.find(m => m.id === id) || {}).name || id)).join(", ")} voted. Those votes don't count any more. Please vote again.</div>`;
+
+  const nameOf = id => escHtml((members.find(m => m.id === id) || {}).name || id);
+  const forOthers = members.filter(m => currentVotes[m.id] && votedBy[m.id] && votedBy[m.id] !== m.id);
+  if (forOthers.length) html += `<div style="font-size:0.84rem;color:#555;">Recorded for someone else: ${forOthers.map(m => `${escHtml(m.name)}'s vote, by ${nameOf(votedBy[m.id])}`).join("; ")}.</div>`;
 
   // ── Your own vote (everyone including admin) ──
   const myVote = currentVotes[currentUser.id] || null;
@@ -933,29 +970,31 @@ function refreshOpenPreview() {
 }
 ["govActionId","authorName","summary","statement","discussion","counterarguments","conclusion"].forEach(id => {
   const el = document.getElementById(id);
-  if (el) el.addEventListener("input", refreshOpenPreview);
+  if (el) el.addEventListener("input", () => { refreshOpenPreview(); renderVotePanel(); });
 });
 
+const readForm = () => ({ govActionId: val("govActionId"), authorName: val("authorName"), ...Object.fromEntries(Rationale.FIELDS.map(([k]) => [k, val(k)])), refs });
+const formChanged = () => !!mdCurrentFile && Rationale.content(readForm()) !== savedForm;
 async function castVote(vote, targetUserId) {
   if (!mdCurrentFile || !currentUser) return;
-  const token = sessionStorage.getItem("tv_token") || "";
+  if (formChanged()) { alert("Save your changes first. Votes are for the saved text."); return; }
   try {
     const r = await fetch("/api/vote", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token, file: mdCurrentFile, vote, targetUserId })
+      body: JSON.stringify({ file: mdCurrentFile, vote, targetUserId, content: savedId })
     });
     const d = await r.json();
-    if (d.ok) { currentVotes = d.votes; renderVotePanel(); }
-    else console.error("Vote error:", d.error);
-  } catch(e) { console.error("Vote failed:", e); }
+    if (!d.ok) throw new Error(d.error || `HTTP ${r.status}`);
+    currentVotes = d.votes; staleVotes = d.stale; votedBy = d.by || {}; renderVotePanel();
+  } catch(e) { alert("The vote was not recorded: " + e.message); }
 }
 
 async function loadVotes(filename) {
-  if (!filename) { currentVotes = {}; renderVotePanel(); return; }
+  if (!filename) { currentVotes = {}; staleVotes = []; renderVotePanel(); return; }
   try {
     const r = await fetch(`/api/votes?file=${encodeURIComponent(filename)}`);
-    currentVotes = (await r.json()).votes || {};
-  } catch { currentVotes = {}; }
+    const d = await r.json(); currentVotes = d.votes || {}; staleVotes = d.stale || []; votedBy = d.by || {};
+  } catch { currentVotes = {}; staleVotes = []; }
   renderVotePanel();
 }
 
@@ -1002,10 +1041,14 @@ async function mdSelectFromList(filename) {
 async function mdOpenFile(filename) {
   try {
     const r = await fetch(`/api/markdown?file=${encodeURIComponent(filename)}`);
-    if (!r.ok) throw new Error("Not found");
-    const { content } = await r.json();
+    const { content, id, error, raw } = await r.json();
+    if (raw) {                                     // an old draft that can't be read as it is
+      const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([raw], { type: "text/markdown" })); a.download = filename; a.click();
+      throw new Error(`${error} The file was downloaded instead. Correct it in a text editor and import it.`);
+    }
+    if (!r.ok) throw new Error(error || "Not found");
     parseMd(content);
-    mdCurrentFile = filename;
+    mdCurrentFile = filename; savedId = id; savedForm = Rationale.content(readForm());
     document.getElementById("mdFilename").value = filename.replace(/\.md$/, "");
     document.getElementById("mdDeleteBtn").disabled = false;
     document.getElementById("step1FileLabel").textContent = filename;
@@ -1026,7 +1069,7 @@ function mdNewFile() {
   ["govActionId","summary","statement","discussion","counterarguments","conclusion"].forEach(id => set(id, ""));
   set("authorName", ORG.authorName);
   refs = DEFAULT_REFS.map(r => ({...r})); renderRefs();
-  currentVotes = {}; renderVotePanel();
+  currentVotes = {}; staleVotes = []; savedId = null; renderVotePanel();
   clearVersionHistory();
   clearStatusBar();
   clearComments();
@@ -1037,62 +1080,14 @@ async function mdDeleteCurrent() {
   if (!mdCurrentFile) return;
   if (!confirm(`Delete ${mdCurrentFile}?`)) return;
   try {
-    await fetch(`/api/markdown?file=${encodeURIComponent(mdCurrentFile)}&token=${encodeURIComponent(sessionStorage.getItem("tv_token")||"")}`, { method: "DELETE" });
+    await fetch(`/api/markdown?file=${encodeURIComponent(mdCurrentFile)}`, { method: "DELETE" });
     mdNewFile();
     await refreshMdList();
   } catch (e) { mdSetStatus("err", "Delete failed: " + e.message); }
 }
 
-// Build markdown text from the current form fields
-function mdBuildMarkdown() {
-  const refRows = refs
-    .filter(r => r.label || r.url)
-    .map(r => `| ${r.type} | ${r.label} | ${r.url} |`)
-    .join("\n");
-  const vc = computeVoteCounts();
-  const lines = [
-    `---`,
-    `govActionId: ${val("govActionId")}`,
-    `authorName: ${val("authorName")}`,
-    `---`,
-    ``,
-    `## Summary`,
-    ``,
-    val("summary"),
-    ``,
-    `## Rationale Statement`,
-    ``,
-    val("statement"),
-    ``,
-    `## Precedent Discussion`,
-    ``,
-    val("discussion"),
-    ``,
-    `## Counterargument Discussion`,
-    ``,
-    val("counterarguments"),
-    ``,
-    `## Conclusion`,
-    ``,
-    val("conclusion"),
-    ``,
-    `## Internal Votes`,
-    ``,
-    `- Yes (Constitutional): ${vc.constitutional}`,
-    `- No (Unconstitutional): ${vc.unconstitutional}`,
-    `- Abstain: ${vc.abstain}`,
-    `- Did Not Vote: ${vc.didNotVote}`,
-    `- Against Vote: ${vc.againstVote}`,
-    ``,
-    `## References`,
-    ``,
-    `| Type | Label | URI |`,
-    `|------|-------|-----|`,
-    refRows || `| RelevantArticles |  |  |`,
-  ];
-  if (signatureCid) lines.push(``, `![${ORG.name}](ipfs://${signatureCid})`);
-  return lines.join("\n");
-}
+// The draft file, made from the form. Throws if some text would not come back the same.
+const mdBuildMarkdown = () => Rationale.write(readForm(), computeVoteCounts(), signatureCid, ORG.name);
 
 async function mdSave() {
   const btn = document.getElementById("mdSaveBtn");
@@ -1100,24 +1095,23 @@ async function mdSave() {
   if (!filename) { mdSetStatus("err", "Enter a filename first."); return; }
   btn.disabled = true; btn.textContent = "Saving…";
   try {
-    const content = mdBuildMarkdown();
-    const token = sessionStorage.getItem("tv_token") || "";
-    const r = await fetch("/api/save-markdown", {
+    const content = mdBuildMarkdown(), form = Rationale.content(readForm());
+    const base = mdCurrentFile && mdCurrentFile.replace(/\.md$/, "") === filename.replace(/\.md$/, "") ? savedId : null;
+    const send = async replace => (await fetch("/api/save-markdown", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ filename, content, token })
-    });
-    const data = await r.json();
+      body: JSON.stringify({ filename, content, base, replace })
+    })).json();
+    let data = await send(false);
+    if (data.conflict && confirm(`${data.error}\n\nReplace it with your text? The other text stays in the version history.`)) data = await send(true);
     if (!data.ok) throw new Error(data.error || "Unknown error");
-    const isNew = mdCurrentFile !== data.filename;
-    mdCurrentFile = data.filename;
+    mdCurrentFile = data.filename; savedId = data.id; savedForm = form;
     document.getElementById("mdFilename").value = data.filename.replace(/\.md$/, "");
     document.getElementById("mdDeleteBtn").disabled = false;
     document.getElementById("step1FileLabel").textContent = data.filename;
     mdSetStatus("ok", `✓ Saved as ${data.filename}`);
     await refreshMdList();
-    if (isNew) await loadVotes(data.filename); // activate vote panel for newly saved file
-    else renderVotePanel();
+    await loadVotes(data.filename); await loadFileStatus(data.filename);     // votes and approval are for one exact text
     await loadVersionHistory(data.filename);
   } catch (e) { mdSetStatus("err", "Save failed: " + e.message); }
   btn.disabled = false; btn.textContent = "💾 Save Markdown";
@@ -1210,9 +1204,9 @@ function renderProposalList() {
       const daysLeft   = epochsLeft * (network === "mainnet" ? 5 : 1);
       const cls        = epochsLeft <= 1 ? "epoch-crit" : epochsLeft <= 3 ? "epoch-warn" : "epoch-ok";
       const label      = epochsLeft <= 0 ? "Expiring" : `~${daysLeft}d left`;
-      countdownHtml = ` · <span class="${cls}">${label} (ep. ${p.expiration})</span>`;
+      countdownHtml = ` · <span class="${cls}">${label} (ep. ${Number(p.expiration)})</span>`;
     } else if (p.expiration) {
-      countdownHtml = ` · Expires epoch ${p.expiration}`;
+      countdownHtml = ` · Expires epoch ${Number(p.expiration)}`;
     }
     return `<div class="proposal-row${done?" done-row":""}" id="prow-${i}" onclick="selectProposal(${i})">
       <div class="proposal-info">
@@ -1271,58 +1265,34 @@ function renderRefs() {
 }
 function addReference(){refs.push({type:"RelevantArticles",label:"",url:""});renderRefs();}
 function removeRef(i){refs.splice(i,1);renderRefs();}
-function updateRef(i,k,v){refs[i][k]=v;refreshOpenPreview();}
+function updateRef(i,k,v){refs[i][k]=v;refreshOpenPreview();renderVotePanel();}
 
 // ─── Vote counts from member votes ────────────────────────────────────────────
-function computeVoteCounts() {
-  const counts = { constitutional:0, unconstitutional:0, abstain:0, didNotVote:0, againstVote:0 };
-  const map = { yes:"constitutional", no:"unconstitutional", abstain:"abstain", against:"againstVote" };
-  members.forEach(m => {
-    const v = currentVotes[m.id];
-    if (v && map[v]) counts[map[v]]++;
-    else counts.didNotVote++;
-  });
-  return counts;
-}
-
-// ─── Build JSON ───────────────────────────────────────────────────────────────
-function buildJson() {
-  const cr=refs.map(r=>({type:r.type,label:r.label.trim(),url:r.url.trim()})).filter(r=>r.label&&r.url);
-  return {
-    "@context":{"@language":"en-us",CIP100:"https://github.com/cardano-foundation/CIPs/blob/master/CIP-0100/README.md#",CIP136:"https://github.com/cardano-foundation/CIPs/blob/master/CIP-0136/README.md#",hashAlgorithm:"CIP100:hashAlgorithm",body:{"@id":"CIP136:body","@context":{references:{"@id":"CIP100:references","@container":"@set","@context":{GovernanceMetadata:"CIP100:GovernanceMetadataReference",Other:"CIP100:OtherReference",label:"CIP100:reference-label",uri:"CIP100:reference-uri",RelevantArticles:"CIP136:RelevantArticles"}},summary:"CIP136:summary",rationaleStatement:"CIP136:rationaleStatement",precedentDiscussion:"CIP136:precedentDiscussion",counterargumentDiscussion:"CIP136:counterargumentDiscussion",conclusion:"CIP136:conclusion",internalVote:{"@id":"CIP136:internalVote","@container":"@set","@context":{constitutional:"CIP136:constitutional",unconstitutional:"CIP136:unconstitutional",abstain:"CIP136:abstain",didNotVote:"CIP136:didNotVote",againstVote:"CIP136:againstVote"}}}},authors:{"@id":"CIP100:authors","@container":"@set","@context":{did:"@id",name:"http://xmlns.com/foaf/0.1/name",witness:{"@id":"CIP100:witness","@context":{witnessAlgorithm:"CIP100:witnessAlgorithm",publicKey:"CIP100:publicKey",signature:"CIP100:signature"}}}}},
-    hashAlgorithm:"blake2b-256",
-    body:{govActionId:val("govActionId"),summary:val("summary"),rationaleStatement:val("statement"),precedentDiscussion:val("discussion"),counterargumentDiscussion:val("counterarguments"),conclusion:val("conclusion"),internalVote:computeVoteCounts(),references:cr.map(r=>({"@type":r.type,label:r.label,uri:r.url}))},
-    authors:[Object.assign({name:val("authorName")}, signatureCid ? {imageUrl:`ipfs://${signatureCid}`} : {})]
-  };
-}
+const computeVoteCounts = () => Rationale.count(currentVotes, members);
 
 // ─── Save JSON ────────────────────────────────────────────────────────────────
+// The server makes the document from the saved draft and the recorded votes. What it made is shown, exactly.
 async function saveJson() {
-  const btn=document.getElementById("saveBtn");
-  btn.disabled=true; btn.textContent="Saving…";
-  lastJson=buildJson();
-  const govId=val("govActionId");
-  lastFilename=govId?`rationale-${govId.replace(/[^a-z0-9_\-]/gi,"_")}.json`:"rationale.json";
-  const conf=document.getElementById("saveConfirm");
+  const btn=document.getElementById("saveBtn"), conf=document.getElementById("saveConfirm");
+  btn.disabled=true; btn.textContent="Saving…"; conf.style.display="block";
   try {
-    const r=await fetch("/api/save-json",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({filename:lastFilename,content:lastJson,markdownFile:mdCurrentFile,token:sessionStorage.getItem("tv_token")||""})});
+    if (!mdCurrentFile) throw new Error("save the draft first (Step 1)");
+    if (formChanged()) throw new Error("you have changes that aren't saved in the draft. Save it first. The votes are for the saved text");
+    const r=await fetch("/api/save-json",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({file:mdCurrentFile,content:savedId})});
     const d=await r.json().catch(()=>({}));
-    if(!r.ok||!d.ok) throw new Error(r.status===401?"your login has expired — log out and in again":(d.error||`HTTP ${r.status}`));
-  } catch(e){
-    conf.textContent=`✗ Not saved: ${e.message}`; conf.style.display="block";
-    btn.disabled=false; btn.textContent="💾 Save JSON"; return;
-  }
-  conf.textContent=`✓ Saved as ${lastFilename} — ready to upload in Step 3.`;
-  conf.style.display="block";
-  document.getElementById("previewBox").textContent=JSON.stringify(lastJson,null,2);
-  document.getElementById("previewSection").style.display="block";
-  await refreshPending();
+    if(!r.ok||!d.ok) throw new Error(d.error||`HTTP ${r.status}`);
+    lastJson=d.text; lastFilename=d.filename;
+    conf.textContent=`✓ Saved as ${d.filename} — ready to upload in Step 3.${d.warning?` ⚠️ ${d.warning} It can't be uploaded like this.`:""}`;
+    document.getElementById("previewBox").textContent=d.text;
+    document.getElementById("previewSection").style.display="block";
+    await refreshPending();
+  } catch(e){ conf.textContent=`✗ Not saved: ${e.message}`; }
   btn.disabled=false; btn.textContent="💾 Save Rationale JSON";
 }
 
 function redownload() {
   if (!lastJson) return;
-  const blob=new Blob([JSON.stringify(lastJson,null,2)],{type:"application/json"});
+  const blob=new Blob([lastJson],{type:"application/json"});
   const url=URL.createObjectURL(blob); const a=document.createElement("a");
   a.href=url; a.download=lastFilename; a.click(); URL.revokeObjectURL(url);
 }
@@ -1337,7 +1307,7 @@ async function refreshPending() {
       list.innerHTML = '<div class="pending-empty">No rationales pending — save one above to get started.</div>';
     } else {
       list.innerHTML = files.map(f => `
-        <div class="pending-file"><span class="pending-dot"></span>${f}</div>`).join("");
+        <div class="pending-file"><span class="pending-dot"></span>${escHtml(f)}</div>`).join("");
     }
   } catch { /* server not running */ }
 }
@@ -1373,14 +1343,14 @@ async function refreshArchive() {
         <div class="archive-card-title">📦 ${escHtml(e.slug)}</div>
         <div class="archive-card-meta">Archived ${dateStr}</div>
         <span class="archive-card-cid">
-          <a href="${ipfsioUrl}" target="_blank" rel="noopener">ipfs://${rawCid}</a>
+          <a href="${escHtml(ipfsioUrl)}" target="_blank" rel="noopener">ipfs://${escHtml(rawCid)}</a>
         </span>
         <div class="archive-card-actions">
           <button class="archive-restore-btn" onclick="showVotePackage('${escHtml(e.slug)}')">🗳 Vote package</button>
           <button class="archive-restore-btn" onclick="restoreFromArchive('${escHtml(e.slug)}')">↩ Restore</button>
           ${currentUser && currentUser.admin ? `<button class="archive-restore-btn" style="color:#e65100;border-color:#ffcc80;" onclick="castChangeVote('${escHtml(e.slug)}')">🔁 Change ${escHtml(ORG.name)}'s vote</button>` : ""}
-          <a class="archive-preview-btn" href="${ipfsioUrl}" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center;">🔗 IPFS.io</a>
-          <a class="archive-preview-btn" href="${dwebUrl}"  target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center;">🌐 Dweb</a>
+          <a class="archive-preview-btn" href="${escHtml(ipfsioUrl)}" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center;">🔗 IPFS.io</a>
+          <a class="archive-preview-btn" href="${escHtml(dwebUrl)}"  target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center;">🌐 Dweb</a>
         </div>
         <div class="vote-package" id="vp-${escHtml(e.slug)}" style="display:none;margin-top:10px;"></div>
       </div>`;
@@ -1397,8 +1367,7 @@ async function showVotePackage(slug) {
   box.style.display = "block";
   box.innerHTML = '<div style="font-size:0.85rem;color:#888;">Checking: fetching the file back from IPFS and the committee credential from the chain…</div>';
   try {
-    const token = sessionStorage.getItem("tv_token") || "";
-    const r = await fetch(`/api/vote-package?slug=${encodeURIComponent(slug)}&token=${encodeURIComponent(token)}`);
+    const r = await fetch(`/api/vote-package?slug=${encodeURIComponent(slug)}`);
     const p = await r.json();
     if (!r.ok) throw new Error(p.error || `HTTP ${r.status}`);
     box.innerHTML = renderPackage(p, "vpc-" + slug);
@@ -1413,8 +1382,7 @@ async function showVoteBatch() {
   box.style.display = "block";
   box.innerHTML = '<div style="font-size:0.85rem;color:#888;">Checking open actions, ' + escHtml(ORG.name) + '\'s votes, each file on IPFS and who signs, on-chain…</div>';
   try {
-    const token = sessionStorage.getItem("tv_token") || "";
-    const r = await fetch(`/api/vote-batch?token=${encodeURIComponent(token)}`);
+    const r = await fetch("/api/vote-batch");
     const b = await r.json();
     if (!r.ok) throw new Error(b.error || `HTTP ${r.status}`);
     if (!b.pkgs.length) { box.innerHTML = '<div style="font-size:0.85rem;color:#2e7d32;">✅ Nothing pending: every uploaded rationale for an open action has been voted on.</div>'; return; }
@@ -1445,7 +1413,7 @@ async function buildVoteTx() {
   box.innerHTML = '<div style="font-size:0.85rem;color:#888;">' + (ORG.credentialType === "credential-manager" ? 'Reading the hot NFT, the scripts and the fee UTxO from the chain, and having the node check the scripts…' : 'Reading the hot credential and the fee UTxO from the chain…') + '</div>';
   try {
     const r = await fetch("/api/vote-tx", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token: sessionStorage.getItem("tv_token") || "", adminAddress }) });
+      body: JSON.stringify({ adminAddress }) });
     const t = await r.json();
     if (!r.ok) throw new Error(t.error || `HTTP ${r.status}`);
     window._voteTx = t;
@@ -1453,10 +1421,10 @@ async function buildVoteTx() {
     const allOk = t.checks.every(c => c[1]);
     box.innerHTML = `
       <ul style="margin:0 0 6px 18px;font-size:0.82rem;">${t.checks.map(([c, ok]) => `<li>${ok ? "✅" : "❌"} ${escHtml(c)}</li>`).join("")}</ul>
-      <div style="font-size:0.82rem;margin-bottom:6px;">Fee ${(t.variants[0].fee / 1e6).toFixed(6)} ada, paid from <code>${escHtml(t.payFrom)}</code> (also the collateral). Epoch ${t.epoch}.</div>
-      <div style="font-size:0.82rem;margin-bottom:4px;">The two signers are written into the transaction, so there is one file per pair. Send the members the file for the pair that will sign:</div>
+      <div style="font-size:0.82rem;margin-bottom:6px;">Fee ${(t.variants[0].fee / 1e6).toFixed(6)} ada, paid from <code>${escHtml(t.payFrom)}</code> (also the collateral). Epoch ${Number(t.epoch)}. Works for three days.</div>
+      <div style="font-size:0.82rem;margin-bottom:4px;">The signers are written into the transaction, so there is one file per set of signers. Send the members the file for those who will sign:</div>
       ${t.variants.map((v, i) => `<div style="font-size:0.8rem;margin:2px 0;">
-        <button class="archive-restore-btn" ${allOk ? "" : "disabled"} onclick="downloadVoteTx(${i})">⬇ Signers ${v.signers.map(short).join(" + ")}</button>
+        <button class="archive-restore-btn" ${allOk ? "" : "disabled"} onclick="downloadVoteTx(${i})">⬇ Signers ${escHtml(v.signers.map(short).join(" + "))}</button>
         <code style="font-size:0.75rem;">tx ${escHtml(v.txId)}</code></div>`).join("")}
       <div style="font-size:0.78rem;color:#777;margin-top:6px;">Unsigned. Nothing has been signed or submitted. The administrator also signs (fee input).</div>`;
   } catch (e) {
@@ -1471,12 +1439,11 @@ function downloadVoteTx(i) {
 }
 
 // ─── Cast the member's vote ────────────────────────────────────────────────────
-let castState = null;
-const castToken = () => sessionStorage.getItem("tv_token") || "";
+let castState = null, castTimer = null;
 async function castApi(op, payload) {
   const r = payload === undefined
-    ? await fetch(`/api/vote/${op}?token=${encodeURIComponent(castToken())}`)
-    : await fetch(`/api/vote/${op}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: castToken(), ...payload }) });
+    ? await fetch(`/api/vote/${op}`)
+    : await fetch(`/api/vote/${op}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
   const d = await r.json();
   if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
   return d;
@@ -1495,6 +1462,7 @@ async function castDo(op, payload, busy) {
     renderCast();
     if (d.note) document.getElementById("castMsg").innerHTML = `✅ ${escHtml(d.note)}`;
   } catch (e) {
+    await refreshCast();                           // the state may have changed: show what can be done now
     const m = document.getElementById("castMsg"); if (m) m.innerHTML = `<span style="color:#b71c1c;">${escHtml(e.message)}</span>`;
   }
 }
@@ -1504,6 +1472,12 @@ async function castDownloadBody() {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([JSON.stringify(d.envelope, null, 4) + "\n"], { type: "application/json" }));
     a.download = "body.json"; a.click();
+  } catch (e) { alert(e.message); }
+}
+async function downloadRationale(slug) {        // the exact file behind the vote, to check on the offline computer
+  try {
+    const r = await fetch(`/api/archive/file?slug=${encodeURIComponent(slug)}&file=rationale.json`), d = await r.json(); if (!r.ok) throw new Error(d.error);
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([d.content], { type: "application/json" })); a.download = slug + ".json"; a.click();
   } catch (e) { alert(e.message); }
 }
 async function castUpload(input) {
@@ -1534,20 +1508,35 @@ function renderCast() {
   const walletLine = `<div style="font-size:0.78rem;color:#777;margin-top:8px;">Fee wallet: <code style="font-size:0.72rem;">${escHtml(w.address || "")}</code>
     · balance ${ada(w.balance)} ada${w.balance != null && w.balance < 5e6 ? ' <b style="color:#e65100;">— top it up (needs at least 5 ada)</b>' : ""}</div>`;
   const msg = '<div id="castMsg" style="font-size:0.82rem;margin-top:6px;"></div>';
+  clearTimeout(castTimer);
+  if (st.open && (st.sent || st.seen || st.earlier)) castTimer = setTimeout(refreshCast, 15000);          // until the chain shows it
   const btn = (label, on, extra = "") => `<button class="archive-restore-btn" onclick="${on}" ${extra}>${label}</button>`;
   if (!st.open || st.submitted) {
-    box.innerHTML = `${st.submitted ? `<div style="font-size:0.85rem;color:#2e7d32;margin-bottom:6px;">✅ Last vote submitted ${escHtml(new Date(st.submitted.at).toLocaleString())}:
-        <a href="${escHtml(ORG.explorer)}/transaction/${escHtml(st.submitted.txHash)}" target="_blank">${escHtml(st.submitted.txHash.slice(0, 16))}…</a></div>` : ""}
+    box.innerHTML = `${st.submitted ? `<div style="font-size:0.85rem;color:#2e7d32;margin-bottom:6px;">✅ Last vote seen on the chain ${escHtml(new Date(st.submitted.at).toLocaleString())}:
+        <a href="${escHtml(ORG.explorer)}/transaction/${escHtml(st.submitted.txHash)}" target="_blank" rel="noopener noreferrer">${escHtml(st.submitted.txHash.slice(0, 16))}…</a></div>` : ""}
       ${btn("🗳 Start a vote for all pending rationales", "castDo('start', {}, 'Checking open actions and votes, and each file on IPFS…')")}
       ${currentUser && currentUser.admin ? btn("💬 Send a test message to Discord", "castTestDiscord()") : ""}
       <span style="font-size:0.8rem;color:#999;margin-left:6px;">every uploaded rationale whose action is open and not yet voted on</span>${msg}${walletLine}`;
     return;
   }
   const changeBanner = st.change ? `<div style="background:#fff3e0;border:1px solid #ffcc80;border-radius:6px;padding:8px 10px;margin-bottom:8px;font-size:0.84rem;color:#e65100;"><b>🔁 Vote change.</b> ${escHtml(ORG.name)} has already voted on this action. Submitting replaces that vote and its rationale on-chain. To practise without changing anything, stop before Submit and click Cancel.</div>` : "";
-  const votes = `<ul style="margin:0 0 8px 18px;font-size:0.78rem;font-family:monospace;word-break:break-all;">${st.votes.map(v => `<li>${escHtml(v.vote)}: ${escHtml(v.govActionId)}</li>`).join("")}</ul>`;
+  const votes = `<ul style="margin:0 0 8px 18px;font-size:0.78rem;font-family:monospace;word-break:break-all;">${st.votes.map(v => `<li style="margin-bottom:6px;"><b>${escHtml(v.vote)}</b>: ${escHtml(v.govActionId)}<br>transaction ${escHtml(v.txId || "")} # ${Number(v.index)}<br>rationale ${escHtml(v.url || "")}<br>fingerprint ${escHtml(v.hash || "")}<br>${tallyText(v.internalVote || {})} ${v.slug ? `<button class="archive-restore-btn" onclick="downloadRationale('${escHtml(v.slug)}')">⬇ rationale</button>` : ""}</li>`).join("")}</ul>`;
   const claims = st.claims.map(c => `${escHtml(c.name)}${c.mine ? " (you)" : ""}`).join(" and ");
   let step;
-  if (!st.tx) {
+  const again = (why, label) => `<div style="font-size:0.85rem;font-weight:600;color:#b45309;">${why}</div>${btn(label, "castDo('rebuild', {}, 'Building body.json…')")}`;
+  if (st.seen) {
+    step = `<div style="font-size:0.85rem;font-weight:600;">⛓ The vote is on the chain. It counts as cast after a few more blocks, usually within two minutes.</div>`;
+  } else if (st.outdated) {
+    step = `<div style="font-size:0.85rem;color:#b71c1c;font-weight:600;">${escHtml(st.outdated)} Don't sign it. Cancel this vote and start it again.</div>`;
+  } else if (st.tx && st.tx.spent) {
+    step = again(`The payment in this body.json was used by another transaction, so it can't be sent. Check the explorer for a vote by ${escHtml(ORG.name)} first. If there is one, cancel here.`, "🔧 There is none. Make a new body.json");
+  } else if (st.sent) {
+    step = `<div style="font-size:0.85rem;font-weight:600;">📡 Sent ${escHtml(new Date(st.sent.at).toLocaleTimeString())}. Waiting for it to appear on the chain.</div>
+      <div style="font-size:0.82rem;margin:4px 0;">It isn't cast until the chain shows it. This page checks every 15 seconds. <code style="font-size:0.72rem;">tx ${escHtml(st.sent.txId)}</code></div>
+      ${st.tx && st.tx.expired ? btn("🔧 It expired. Make a new body.json", "castDo('rebuild', {}, 'Building body.json…')") : btn("🚀 Send it again (safe)", "castDo('submit', {}, 'Checking once more and submitting…')")}`;
+  } else if (st.tx && st.tx.expired) {
+    step = again("This body.json has expired. It works for three days.", "🔧 Make a new one");
+  } else if (!st.tx) {
     step = `<div style="font-size:0.85rem;font-weight:600;">1. Who signs? ${(st.required ?? 2) === 1 ? "The first" : `The first ${st.required ?? 2}`} to say so.${st.needText === "More signers needed." || ORG.credentialType === "native-script" ? " (Any set of keys that satisfies the script works.)" : ""}</div>
       <div style="font-size:0.82rem;margin:4px 0;">${st.claims.length ? `So far: ${claims}. ${escHtml(st.needText || `${(st.required ?? 2) - st.claims.length} more needed.`)}` : "Nobody yet."}</div>
       ${st.myClaim ? btn("↩ Step back", "castDo('unclaim')") :
@@ -1558,7 +1547,8 @@ function renderCast() {
     step = `<div style="font-size:0.85rem;font-weight:600;">Signers: ${claims}</div>
       <ul style="margin:2px 0 6px 18px;font-size:0.8rem;">${st.tx.checks.map(([c, ok]) => `<li>${ok ? "✅" : "❌"} ${escHtml(c)}</li>`).join("")}</ul>
       <div style="font-size:0.85rem;font-weight:600;margin-top:6px;">2. Sign body.json in the cold environment</div>
-      ${btn("⬇ body.json", "castDownloadBody()")} <code style="font-size:0.72rem;color:#777;">tx ${escHtml(st.tx.txId.slice(0, 16))}… · fee ${ada(st.tx.fee)} ada (paid by the tool)</code>
+      ${btn("⬇ body.json", "castDownloadBody()")} <code style="font-size:0.72rem;color:#777;word-break:break-all;">tx ${escHtml(st.tx.txId)} · fee ${ada(st.tx.fee)} ada (paid by the tool)${st.tx.until ? ` · works until ${escHtml(new Date(st.tx.until).toLocaleString())}` : ""}</code>
+      <div style="font-size:0.82rem;margin-top:4px;">Before you sign, open body.json in <a href="/check.html" download="check.html">check.html</a> on your offline computer. It shows what the file really votes for, and checks the rationale's fingerprint.</div>
       <div style="font-size:0.85rem;font-weight:600;margin-top:8px;">3. Upload your .witness file</div>
       <input type="file" accept=".witness,.json" multiple onchange="castUpload(this)">
       <div style="font-size:0.85rem;margin-top:6px;">${sig}</div>
@@ -1568,7 +1558,7 @@ function renderCast() {
       <span style="font-size:0.78rem;color:#777;">${st.ready ? "all signatures are in" : "waiting for signatures"}</span>`;
   }
   box.innerHTML = changeBanner + `<div style="border:1px solid ${st.ready ? "#2e7d32" : "#1565c0"};border-radius:8px;padding:10px;background:${st.ready ? "#f1f8e9" : "#e3f2fd"};">
-      <div style="font-weight:600;margin-bottom:4px;">${st.votes.length} vote${st.votes.length > 1 ? "s" : ""} to cast</div>${votes}${step}${msg}
+      <div style="font-weight:600;margin-bottom:4px;">${st.votes.length} vote${st.votes.length > 1 ? "s" : ""} to cast</div>${votes}${st.silent ? `<div style="font-size:0.84rem;color:#b45309;">${escHtml(st.silent)}</div>` : ""}${step}${msg}
       <div style="margin-top:10px;">${btn("↻ Refresh", "refreshCast()")} ${btn("✕ Cancel", "confirm('Cancel this vote? Claims and signatures are dropped.') && castDo('cancel')")}</div>
     </div>${walletLine}`;
 }
@@ -1580,6 +1570,8 @@ function groupLine(g) {
   return `<div style="font-size:0.82rem;margin:4px 0;">Voting group on-chain: <b>${g.keyHashes.length} members, any ${g.threshold} can sign</b>. The administrator lists all of them; whoever signs first counts.</div>`;
 }
 
+const n0 = x => Number.isInteger(x) ? x : "?";
+const tallyText = iv => `Yes ${n0(iv.constitutional)} · No ${n0(iv.unconstitutional)} · Abstain ${n0(iv.abstain)} · Did not vote ${n0(iv.didNotVote)} · Against vote ${n0(iv.againstVote)}`;
 function renderPackage(p, preId) {
     const iv = p.internalVote || {};
     const row = (k, v) => `<tr><td style="padding:2px 10px 2px 0;color:#666;white-space:nowrap;vertical-align:top;">${k}</td><td style="font-family:monospace;word-break:break-all;">${v}</td></tr>`;
@@ -1589,9 +1581,9 @@ function renderPackage(p, preId) {
         ${p.problems.length ? "<ul style='margin:0 0 8px 18px;font-size:0.85rem;'>" + p.problems.map(x => `<li>${escHtml(x)}</li>`).join("") + "</ul>" : ""}
         <table style="font-size:0.82rem;border-collapse:collapse;">
           ${row("Governance action", escHtml(p.govActionId))}
-          ${row("Transaction / index", `${escHtml(p.txId)} / ${p.index}`)}
+          ${row("Transaction / index", `${escHtml(p.txId)} / ${Number(p.index)}`)}
           ${row("Vote", escHtml(p.vote || "— decide —"))}
-          ${row("Internal vote", `Yes ${iv.constitutional||0} · No ${iv.unconstitutional||0} · Abstain ${iv.abstain||0} · Did not vote ${iv.didNotVote||0} · Against vote ${iv.againstVote||0}`)}
+          ${row("Internal vote", tallyText(iv))}
           ${row("Anchor URL", escHtml(p.anchorUrl))}
           ${row("Anchor hash", escHtml(p.anchorHash))}
           ${row("IPFS check", escHtml(p.ipfs.note))}
@@ -1606,12 +1598,11 @@ function renderPackage(p, preId) {
 
 async function restoreFromArchive(slug) {
   if (!confirm(`Restore "${slug}" from archive?\n\nThis will move the markdown and JSON files back to the active folder so they can be edited and re-uploaded.`)) return;
-  const token = sessionStorage.getItem("tv_token") || "";
   try {
     const r = await fetch("/api/archive/restore", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token, slug })
+      body: JSON.stringify({ slug })
     });
     const d = await r.json();
     if (!d.ok) throw new Error(d.error || "Restore failed");
@@ -1635,29 +1626,21 @@ async function uploadAll() {
   term.innerHTML=""; term.style.display="block";
   document.getElementById("results").style.display="none";
   const cursor=document.createElement("span"); cursor.className="terminal-cursor"; term.appendChild(cursor);
-  const es=new EventSource(`/api/upload-all?token=${encodeURIComponent(sessionStorage.getItem("tv_token")||"")}`);
-  es.addEventListener("line", e=>{cursor.remove(); termLine(JSON.parse(e.data)); term.appendChild(cursor); term.scrollTop=term.scrollHeight;});
-  es.addEventListener("err",  e=>{cursor.remove(); termLine(JSON.parse(e.data),"err"); term.appendChild(cursor); term.scrollTop=term.scrollHeight;});
-  es.addEventListener("links", e=>{
-    const links=JSON.parse(e.data);
-    const msg=[`**${ORG.name} — Rationale Links**`,"","**Raw (ipfs://) — use this as the anchor URL**",links.raw,"","**IPFS.io**",links.ipfsio,"","**Dweb.link**",links.dweb].join("\n");
-    document.getElementById("discordBox").value=msg;
-    document.getElementById("results").style.display="block";
-  });
-  es.addEventListener("done", e=>{
-    cursor.remove(); termLine(JSON.parse(e.data),"done"); es.close();
-    refreshCast();   // the upload opens the vote for signing
-    btn.disabled=false; btn.textContent="🚀 Upload All"; refreshPending(); refreshArchive();
-    document.getElementById("archiveSection").open=true; // new upload: show it and its vote package
-  });
-  es.addEventListener("stop", e=>{
-    cursor.remove(); termLine(JSON.parse(e.data),"err"); es.close();
-    btn.disabled=false; btn.textContent="🚀 Upload All";
-  });
-  es.onerror=()=>{
-    cursor.remove(); termLine("Connection lost — is server.js running?","err"); es.close();
-    btn.disabled=false; btn.textContent="🚀 Upload All";
-  };
+  const line=(t,c)=>{cursor.remove(); termLine(t,c); term.appendChild(cursor); term.scrollTop=term.scrollHeight;};
+  let ended=false;
+  const on={ line:d=>line(d), err:d=>line(d,"err"), stop:d=>{line(d,"err");ended=true;}, done:d=>{line(d,"done");ended=true;}, links:links=>{
+    document.getElementById("discordBox").value=[`**${ORG.name} — Rationale Links**`,"","**Raw (ipfs://) — use this as the anchor URL**",links.raw,"","**IPFS.io**",links.ipfsio,"","**Dweb.link**",links.dweb].join("\n");
+    document.getElementById("results").style.display="block"; } };
+  try {
+    const r=await fetch("/api/upload-all",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+    if(!r.ok) throw new Error((await r.json().catch(()=>({}))).error||`HTTP ${r.status}`);
+    const reader=r.body.pipeThrough(new TextDecoderStream()).getReader(); let rest="";
+    for(;;){ const {value,done}=await reader.read(); if(done)break; const l=(rest+value).split("\n"); rest=l.pop(); for(const x of l){const [t,d]=JSON.parse(x); if(Object.hasOwn(on,t))on[t](d);} }
+    if(!ended) throw new Error("Connection lost before the upload finished. Check the archive to see what was uploaded.");
+  } catch(e){ line(e.message,"err"); }
+  cursor.remove(); btn.disabled=false; btn.textContent="🚀 Upload All";
+  refreshCast(); refreshPending(); refreshArchive(); refreshMdList();
+  document.getElementById("archiveSection").open=true;            // new upload: show it and its vote package
 }
 
 // ─── Copy Discord ─────────────────────────────────────────────────────────────
@@ -1684,7 +1667,7 @@ function renderResetTable() {
         <td style="padding:6px 0;font-weight:600;color:#333;width:120px;">${escHtml(m.name)}</td>
         <td style="padding:6px 0;">
           <button class="key-action-btn" onclick="resetMemberPassword('${m.id}')">
-            Reset to default
+            Reset password
           </button>
         </td>
       </tr>`).join("");
@@ -1693,17 +1676,16 @@ function renderResetTable() {
 async function resetMemberPassword(targetUserId) {
   const targetName = (members.find(m => m.id === targetUserId) || {}).name || targetUserId;
   const status = document.getElementById("resetStatus");
-  if (!confirm(`Reset ${targetName}'s password back to the default password?`)) return;
-  const token = sessionStorage.getItem("tv_token") || "";
+  if (!confirm(`Reset ${targetName}'s password ? They get a one-time password from you, and choose their own again.`)) return;
   try {
     const r = await fetch("/api/auth/reset-password", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token, targetUserId })
+      body: JSON.stringify({ targetUserId })
     });
     const d = await r.json();
     if (!d.ok) throw new Error(d.error || "Failed");
-    status.textContent = `✓ ${targetName}'s password reset to the default password.`;
-    status.style.color = "#2e7d32";
+    status.textContent = `One-time password for ${targetName}: ${d.password}  (shown only now; give it to them privately)`;
+    status.style.color = "#2e7d32"; return;
   } catch(e) {
     status.textContent = "Error: " + e.message;
     status.style.color = "#b71c1c";
@@ -1759,15 +1741,15 @@ async function loadFileStatus(filename) {
 
 async function setStatus(status) {
   if (!mdCurrentFile) return;
-  const token = sessionStorage.getItem("tv_token") || "";
   try {
-    await fetch("/api/status", {
+    const r = await fetch("/api/status", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token, file: mdCurrentFile, status })
+      body: JSON.stringify({ file: mdCurrentFile, status, content: savedId })
     });
+    if (!r.ok) throw new Error((await r.json()).error);
     renderStatusBar(status);
     await refreshMdList();
-  } catch(e) { console.error("Status update failed:", e); }
+  } catch(e) { alert("The status was not changed: " + e.message); }
 }
 
 // ─── Comments ─────────────────────────────────────────────────────────────────
@@ -1822,12 +1804,11 @@ async function submitComment() {
   const btn   = document.getElementById("commentSubmitBtn");
   const text  = input.value.trim();
   if (!text) return;
-  const token = sessionStorage.getItem("tv_token") || "";
   btn.disabled = true;
   try {
     const r = await fetch("/api/comments", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token, file: mdCurrentFile, text })
+      body: JSON.stringify({ file: mdCurrentFile, text })
     });
     const d = await r.json();
     if (!d.ok) throw new Error(d.error);
@@ -1841,7 +1822,6 @@ async function submitComment() {
 async function changePassword() {
   const newPassword = document.getElementById("newPassword").value;
   const status      = document.getElementById("pwStatus");
-  const token       = sessionStorage.getItem("tv_token") || "";
   if (!newPassword || newPassword.length < 10) {
     status.textContent = "Use at least 10 characters.";
     status.style.color = "#b71c1c"; return;
@@ -1850,7 +1830,7 @@ async function changePassword() {
     const r = await fetch("/api/auth/password", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token, newPassword })
+      body: JSON.stringify({ newPassword })
     });
     const d = await r.json();
     if (!d.ok) throw new Error(d.error || "Failed");
@@ -1960,7 +1940,7 @@ function renderDiffPanel(verData, vInfo, currentContent) {
   const hasChanges = diff.some(d => d.t !== "=");
 
   let html = `<div class="diff-header">
-    <span>v${verData.v} by <strong>${who}</strong> · ${when}${isLatest ? " <em style='color:#2e7d32'>(latest saved)</em>" : " → compared to latest"}</span>
+    <span>v${verData.v} by <strong>${who}</strong> · ${escHtml(when)}${isLatest ? " <em style='color:#2e7d32'>(latest saved)</em>" : " → compared to latest"}</span>
     ${!isLatest ? `<button class="diff-restore-btn" onclick="restoreVersion(${verData.v})">⏪ Restore this version</button>` : ""}
   </div>`;
 
@@ -2055,31 +2035,10 @@ function computeDiff(oldText, newText) {
 }
 
 function parseMd(text){
-  let body=text;
-  const fmMatch=text.match(/^---\r?\n([\s\S]*?)\r?\n---/); let fm={};
-  if(fmMatch){
-    fmMatch[1].split(/\r?\n/).forEach(line=>{const m=line.match(/^(\w+):\s*(.*)/);if(m)fm[m[1].toLowerCase()]=m[2].trim();});
-    body=text.slice(fmMatch[0].length);
-  }
-  set("govActionId",fm.govactionid||""); set("authorName",fm.authorname||ORG.authorName);
-  const sections={};
-  body.split(/^## /m).forEach(part=>{const nl=part.indexOf("\n");if(nl===-1)return;sections[part.slice(0,nl).trim().toLowerCase()]=part.slice(nl+1).trim();});
-  const lookup=(...keys)=>{for(const k of keys)if(sections[k]!==undefined)return sections[k];return"";};
-  set("summary",lookup("summary"));
-  set("statement",lookup("rationale statement","rationalestatement"));
-  set("discussion",lookup("precedent discussion","precedentdiscussion"));
-  set("counterarguments",lookup("counterargument discussion","counterargumentdiscussion"));
-  set("conclusion",lookup("conclusion"));
-  // (internal votes are now stored server-side per member — no legacy inputs to populate)
-  const rs=lookup("references"); const parsed=rs?parseRefTable(rs):[];
-  refs=parsed.length?parsed:[{type:"RelevantArticles",label:"",url:""}]; renderRefs();
-}
-
-function parseRefTable(text){
-  const valid=["RelevantArticles","GovernanceMetadata","Other"];
-  return text.split(/\r?\n/).filter(l=>l.trim().startsWith("|")&&!l.match(/^\|\s*[-:]+/))
-    .map(row=>{const cells=row.split("|").map(c=>c.trim()).filter((_,i,a)=>i>0&&i<a.length-1);if(cells.length<3)return null;const[rt,label,uri]=cells;return{type:valid.includes(rt)?rt:"Other",label,url:uri};})
-    .filter(r=>r&&r.label.toLowerCase()!=="label"&&(r.label||r.url));
+  const d=Rationale.parse(text);
+  set("govActionId",d.govActionId); set("authorName",d.authorName||ORG.authorName);
+  for(const [k] of Rationale.FIELDS) set(k,d[k]);
+  refs=d.refs.length?d.refs:[{type:"RelevantArticles",label:"",url:""}]; renderRefs();
 }
 
 function showBanner(type,msg){
@@ -2214,7 +2173,8 @@ function renderMdPreview() {
     html += `<table><thead><tr><th>Type</th><th>Label</th><th>URI</th></tr></thead><tbody>`;
     validRefs.forEach(r => {
       const uri = r.url.trim();
-      const linkHtml = uri ? `<a href="${escHtml(uri)}" target="_blank" rel="noopener">${escHtml(uri)}</a>` : "";
+      const href = /^https:\/\//i.test(uri) ? uri : /^ipfs:\/\//i.test(uri) ? "https://ipfs.io/ipfs/" + uri.slice(7) : "";   // nothing else becomes a link
+      const linkHtml = href ? `<a href="${escHtml(href)}" target="_blank" rel="noopener noreferrer">${escHtml(uri)}</a>` : escHtml(uri);
       html += `<tr><td>${escHtml(r.type)}</td><td>${escHtml(r.label)}</td><td>${linkHtml}</td></tr>`;
     });
     html += `</tbody></table>`;

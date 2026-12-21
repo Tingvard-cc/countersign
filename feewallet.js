@@ -47,7 +47,7 @@ function loadWallet(dataDir) {
     if (fs.existsSync(file)) seed = Buffer.from(JSON.parse(fs.readFileSync(file, "utf-8")).seed, "hex");
     else {
       seed = crypto.randomBytes(32);
-      fs.writeFileSync(file, JSON.stringify({ seed: seed.toString("hex"), createdAt: new Date().toISOString(),
+      require("./web").writeFile(file, JSON.stringify({ seed: seed.toString("hex"), createdAt: new Date().toISOString(),
         note: "Fee wallet of Countersign. Keep only a small amount of ada here." }, null, 2), { mode: 0o600 });
     }
     source = "data disk";

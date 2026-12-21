@@ -4,14 +4,16 @@
 //   POST /api/setup/detect      { network, koiosUrl, cold }  → the member's hot credential and its type, read from the chain
 //   POST /api/setup/save        { settings }                 → checks, writes settings.json, starts the tool
 // Every /api/setup call needs the setup token printed in the server log (or SETUP_TOKEN), so a fresh
-// deployment can't be configured by whoever finds it first. Secrets are never entered here.
+// deployment can't be configured by whoever finds it first. A SETUP_TOKEN shorter than 12 characters is ignored. Secrets are never entered here.
 "use strict";
-const http = require("http");
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const { NETWORKS, validate, savePath } = require("./settings");
 const ns = require("./nativescript");
+const { majority } = require("./offline.js");
+const { Refuse, HOST, shownHost, readJson, json, page, serve, writeFile } = require("./web");
+const accounts = require("./accounts");
 
 const CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
 function bech32Decode(s) {
@@ -76,9 +78,9 @@ async function nftGroup(base, address, unit) {
   const u = utxos.find(x => (x.asset_list || []).some(a => a.policy_id + a.asset_name === unit));
   if (!u) throw new Error("The hot NFT is not at that address.");
   const list = ((u.inline_datum || {}).value || {}).list || [];
-  const keyHashes = list.map(m => m.fields[0].bytes);
-  if (!keyHashes.length) throw new Error("The hot NFT's datum does not list a voting group.");
-  return { keyHashes, threshold: Math.floor(keyHashes.length / 2) + 1 };
+  const all = list.map(m => m.fields[0].bytes), keyHashes = [...new Set(all)];
+  if (!keyHashes.length || !keyHashes.every(k => /^[0-9a-f]{56}$/.test(k))) throw new Error("The hot NFT's datum does not list a voting group.");
+  return { keyHashes, threshold: majority(keyHashes.length), doubled: all.length - keyHashes.length };
 }
 
 // Everything the setup page can learn from the chain about one CC member.
@@ -115,6 +117,8 @@ async function detect({ network, koiosUrl, cold, hotNftAddress, hotNftUnit, scri
     const { lower, upper } = ns.validity(s, tip);             // time locks are judged at the current slot
     const min = ns.minimalSigners(s, lower, upper);
     Object.assign(out, { type: "native-script", script: s, keyHashes: ns.keyHashes(s), threshold: min.sets.length ? min.size : null });
+    const places = x => x.type === "sig" ? 1 : (x.scripts || []).reduce((n, y) => n + places(y), 0);
+    if (places(s) !== out.keyHashes.length) out.notes.push("Careful: the same key is in this script more than once, so one person's signature can count several times.");
     if (!min.sets.length) out.notes.push("No set of signers can satisfy this script now: check its time locks.");
     else out.notes.push(`The hot credential is a native script with ${out.keyHashes.length} keys; ${min.size} must sign`
       + (upper !== null ? ` (votes must be submitted before slot ${upper})` : "") + ".");
@@ -141,6 +145,7 @@ async function detect({ network, koiosUrl, cold, hotNftAddress, hotNftUnit, scri
       const g = await nftGroup(base, addr, unit);
       Object.assign(out, { type: "credential-manager", hotNftAddress: addr, hotNftUnit: unit, keyHashes: g.keyHashes, threshold: g.threshold });
       out.notes.push(`Credential-manager hot NFT found. Its voting group has ${g.keyHashes.length} keys; ${g.threshold} must sign.`);
+      if (g.doubled) out.notes.push("Careful: one key holds more than one place in this group, so fewer people than it looks can decide.");
       return out;
     } catch (e) { out.notes.push(`Hot NFT check failed: ${e.message}`); }
   }
@@ -168,7 +173,7 @@ function envStatus(network) {
 async function save(body) {
   const s = body.settings || {};
   const v = validate(s);                                       // throws on the first problem
-  if (String(s.defaultPassword || "").length < 10) throw new Error("defaultPassword (the starting password) must be at least 10 characters.");
+  if (v.network !== "devnet") delete s.defaultPassword;           // nobody shares a password; see accounts.js
   const d = await detect({ network: v.network, koiosUrl: s.koiosUrl, cold: v.coldHex, script: v.credential.script || undefined,
                            hotNftAddress: v.credential.hotNftAddress, hotNftUnit: v.credential.hotNftUnit });
   if (!d.found) throw new Error(d.note);
@@ -178,45 +183,34 @@ async function save(body) {
   const file = savePath();
   if (fs.existsSync(file)) throw new Error(`${file} already exists; delete it first to run the setup again.`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(s, null, 2) + "\n");
-  return file;
+  const data = process.env.DATA_DIR || path.join(__dirname, "data"); fs.mkdirSync(data, { recursive: true });
+  writeFile(file, JSON.stringify(s, null, 2) + "\n");
+  return { file, passwords: v.testPassword ? [] : await accounts.open(data).firstPasswords(v.people) };
 }
 
 function start(port, onSaved) {
-  const token = process.env.SETUP_TOKEN || crypto.randomBytes(12).toString("hex");
-  const page = path.join(__dirname, "setup.html");
-  const send = (res, code, obj) => { res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store" }); res.end(JSON.stringify(obj)); };
-  const readBody = req => new Promise((ok, bad) => { let d = ""; req.on("data", c => { d += c; if (d.length > 1e6) req.destroy(); }); req.on("end", () => ok(d)); req.on("error", bad); });
-  const server = http.createServer(async (req, res) => {
-    const url = new URL(req.url, "http://localhost");
-    if (req.method === "GET" && (url.pathname === "/setup" || url.pathname === "/setup.html")) {
-      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" }); res.end(fs.readFileSync(page)); return;
-    }
+  const token = String(process.env.SETUP_TOKEN || "").length >= 12 ? process.env.SETUP_TOKEN : crypto.randomBytes(12).toString("hex");
+  const server = serve(async (req, res, url) => {
+    if (req.method === "GET" && (url.pathname === "/setup" || url.pathname === "/setup.html")) { page(res, path.join(__dirname, "setup.html")); return; }
     if (!url.pathname.startsWith("/api/setup/")) { res.writeHead(302, { Location: "/setup" }); res.end(); return; }
-    let body = {};
-    try { if (req.method === "POST") body = JSON.parse((await readBody(req)) || "{}"); } catch { send(res, 400, { error: "Bad JSON" }); return; }
-    const given = req.method === "POST" ? body.token : url.searchParams.get("token");
-    const a = Buffer.from(String(given || "")), b = Buffer.from(token);
-    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-      send(res, 401, { error: "Wrong or missing setup token. It is printed in the server log when the server starts." }); return;
-    }
+    const a = Buffer.from(String(req.headers["x-token"] || "")), b = Buffer.from(token);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) throw new Refuse(401, "Wrong or missing setup token. It is printed in the server log when the server starts.");
+    const route = `${req.method} ${url.pathname.slice("/api/setup/".length)}`, body = req.method === "POST" ? await readJson(req, 200e3) : {};
     try {
-      const op = url.pathname.slice("/api/setup/".length);
-      if (op === "status") { send(res, 200, envStatus(url.searchParams.get("network") || "mainnet")); return; }
-      if (op === "detect" && req.method === "POST") { send(res, 200, await detect(body)); return; }
-      if (op === "save" && req.method === "POST") {
-        const file = await save(body);
-        send(res, 200, { ok: true, file });
+      if (route === "GET status") { json(res, 200, envStatus(url.searchParams.get("network") || "mainnet")); return; }
+      if (route === "POST detect") { json(res, 200, await detect(body)); return; }
+      if (route === "POST save") {
+        const { file, passwords } = await save(body);
+        res.on("finish", () => { server.close(() => onSaved()); setTimeout(() => server.closeAllConnections(), 300); });   // the passwords must arrive before the restart
+        json(res, 200, { ok: true, file, passwords });
         console.log(`\n  ✅  Settings saved to ${file}. Starting the tool…`);
-        server.close(() => onSaved());
-        server.closeAllConnections();
         return;
       }
-      send(res, 404, { error: "Unknown setup call" });
-    } catch (e) { send(res, 400, { error: e.message }); }
+    } catch (e) { throw e instanceof Refuse ? e : new Refuse(400, e.message); }
+    throw new Refuse(404, "Unknown setup call");
   });
-  server.listen(port, () => {
-    console.log(`\n  🛠   No settings yet: setup page on http://localhost:${port}/setup?token=${token}`);
+  server.listen(port, HOST, () => {
+    console.log(`\n  🛠   No settings yet: setup page on http://${shownHost}:${port}/setup?token=${token}`);
     console.log(`      (Open it with the token. On a hosted server, take the token from this log.)\n`);
   });
 }
@@ -235,8 +229,9 @@ if (require.main === module) {
       console.log(JSON.stringify(await detect({ network: args[0], cold: args[1], koiosUrl: opt("--koios"), script,
         hotNftAddress: opt("--nft-address"), hotNftUnit: opt("--nft-unit") }), null, 2));
     } else if (cmd === "save" && args[0]) {
-      const file = await save({ settings: JSON.parse(fs.readFileSync(args[0], "utf8")) });
+      const { file, passwords } = await save({ settings: JSON.parse(fs.readFileSync(args[0], "utf8")) });
       console.log(`Saved ${file}. Start the tool with: npm start`);
+      if (passwords.length) console.log("\nOne-time passwords, shown only now. Give each person theirs; they choose their own at the first login:\n" + passwords.map(p => `  ${p.name}: ${p.password}`).join("\n"));
     } else {
       console.log("Usage:\n  node setup.js detect <mainnet|preprod|devnet> <cold credential> [--script <file>] [--nft-address <addr> --nft-unit <hex>] [--koios <url>]\n  node setup.js save <settings draft .json>");
       process.exitCode = 2;

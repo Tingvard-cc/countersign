@@ -1,0 +1,73 @@
+// Reads body.json, the vote transaction that the workspace makes, and says what it does. For the offline signing page:
+// the people who sign see the votes from the transaction itself, not from the website that made it.
+(function (root, factory) {
+  if (typeof module === "object" && module.exports) module.exports = factory(require("./offline.js")); else root.VoteView = factory(root.Offline);
+})(typeof self !== "undefined" ? self : this, function (C) {
+  "use strict";
+  const { hex, unhex, dec, get, untag, blake2b, concat } = C, WORD = ["No (Unconstitutional)", "Yes (Constitutional)", "Abstain"], KIND = ["unconstitutional", "constitutional", "abstain"];
+  const MAX_FEE = 2000000n;
+  /** Returns null if the text is another kind of file. */
+  function read(text) {
+    const f = C.readFile(text);                                          // throws if another program could read it differently
+    if (!f || typeof f.cborHex !== "string" || !/^(Unwitnessed |Witnessed )?Tx /.test(String(f.type))) return null;
+    if (Object.keys(f).sort().join() !== "cborHex,description,type") throw new Error("Don't sign this. The file has parts that don't belong in it.");
+    if (!/^([0-9a-f]{2})+$/i.test(f.cborHex)) throw new Error("This file is damaged.");
+    return f.cborHex.toLowerCase();
+  }
+  const actionId = (txId, index) => { const b = []; let n = index; do { b.unshift(n & 255); n >>= 8; } while (n); return C.bech32("gov_action", concat([unhex(txId), Uint8Array.from(b)])); };
+  /** Refuses anything but votes by one voter, a fee, and what a credential manager group needs for voting. */
+  function explain(cborHex) {
+    const no = why => { throw new Error(`Don't sign this. It does something this page can't account for (${why}).`); };
+    let r;
+    try {
+      const bytes = unhex(cborHex), tx = dec(bytes), body = tx.value[0];
+      if (tx.end !== bytes.length || tx.major !== 4 || tx.value.length !== 4 || body.major !== 5 || tx.value[2].value !== 21 || tx.value[3].value !== 22) no("unknown form");
+      if (!get(body, 19)) { r = null; throw new Error("Don't sign this. It isn't a vote."); }
+      const keys = body.value.map(([k]) => k.major === 0 ? Number(k.value) : "x"), group = keys.includes(11);
+      if (new Set(keys).size !== keys.length || keys.some(k => !(group ? [0, 1, 2, 3, 11, 13, 14, 16, 17, 19] : [0, 1, 2, 3, 8, 19]).includes(k)) || [0, 1, 2, 3, 19].some(k => !keys.includes(k))) no("unexpected parts");
+      const uint = (x, max) => { if (x.major !== 0 || x.value > max) no("unknown form"); return Number(x.value); }, bytes32 = (x, n) => { if (x.major !== 2 || x.value.length !== n) no("unknown form"); return hex(x.value); };
+      const num = k => { const x = get(body, k); if (x.major !== 0) no("unknown form"); return x.value; };
+      const parts = o => o.major === 5 ? [get(o, 0), get(o, 1), get(o, 2), o.value.length] : [o.value[0], o.value[1], null, o.value.length];
+      const outs = get(body, 1).value.map(parts), wallet = o => o[0].value[0] < 0x80 && !((o[0].value[0] >> 4) & 1) && o[1].major === 0 && o[3] === 2;
+      if (outs.length !== (group ? 2 : 1) || !wallet(outs[outs.length - 1])) no("unexpected output");
+      if (num(2) > MAX_FEE || (group && num(17) > 2n * MAX_FEE)) no("the fee is far too high");
+      const voters = get(body, 19).value; if (voters.length !== 1) no("more than one voter");
+      const [voter, list] = voters[0]; if (voter.major !== 4 || voter.value.length !== 2 || voter.value[0].major !== 0 || voter.value[0].value > 1n) no("the voter isn't a committee member");
+      const kind = Number(voter.value[0].value), voterHash = bytes32(voter.value[1], 28);
+      const back = outs[outs.length - 1], mainnet = (back[0].value[0] & 15) === 1;
+      let people = null, standIn = false;
+      if (group) {                                                       // the group's token goes back to its script, with the list of voters
+        if (!keys.includes(14) || !keys.includes(13) || !keys.includes(16) || !wallet(parts(get(body, 16)))) no("unexpected parts");
+        const [at, amount, datum, size] = outs[0]; if (!((at.value[0] >> 4) & 1) || size !== 3 || !datum || Number(datum.value[0].value) !== 1) no("unexpected output");
+        // It must be this voter's own voting token. Otherwise something else is being moved, such as the token behind the seat.
+        const assets = amount.major === 4 && amount.value.length === 2 ? amount.value[1].value : [], [policy, names] = assets.length === 1 ? assets[0] : [], one = names && names.value.length === 1 ? names.value[0] : null;
+        if (!one || one[1].major !== 0 || one[1].value !== 1n || kind !== 1) no("it doesn't return exactly one voting token");
+        const own = hex(policy.value) === C.HOT_POLICY && C.hotCredentialOf(hex(one[0].value)) === voterHash;
+        if (!own) { if (mainnet || (at.value[0] & 15) === 1) no("the token it moves isn't the voter's own"); standIn = true; }
+        const inner = dec(datum.value[1].value.item.value); if (inner.major !== 4) no("the group isn't shown");
+        people = inner.value.map(p => hex(p.value.item.value[0].value));
+      }
+      const seen = new Set(), votes = list.value.map(([id, p]) => {
+        if (id.major !== 4 || id.value.length !== 2 || p.major !== 4 || p.value.length !== 2) no("unreadable votes");
+        const txId = bytes32(id.value[0], 32), index = uint(id.value[1], 65535n), code = uint(p.value[0], 2n), a = p.value[1];
+        if (seen.has(txId + "#" + index)) no("unreadable votes"); seen.add(txId + "#" + index);
+        if (a.major !== 4 || a.value.length !== 2 || a.value[0].major !== 3) no("a vote without a rationale");
+        const url = Array.from(a.value[0].value, x => String.fromCharCode(x)).join(""), hash = bytes32(a.value[1], 32);
+        if (!/^(ipfs|https):\/\/[!-~]{1,120}$/.test(url)) no("the rationale's address is unreadable");
+        return { action: actionId(txId, index), txId, index, vote: WORD[code], kind: KIND[code], url, hash };
+      });
+      if (!votes.length) no("no votes");
+      r = { txId: hex(blake2b(body.raw, 32)), mainnet, voter: C.makeId("hot", { kind: kind ? "script" : "key", hash: voterHash }), votes, fee: num(2), people, standIn,
+            payer: C.bech32(mainnet ? "addr" : "addr_test", back[0].value), returned: back[1].value, inputs: untag(get(body, 0)).value.length,
+            signers: group ? untag(get(body, 14)).value.map(k => hex(k.value)) : null, until: mainnet ? C.slotDate("mainnet", num(3)) : null, lastSlot: num(3), from: get(body, 8) ? (mainnet ? C.slotDate("mainnet", num(8)) : num(8)) : null };
+    } catch (e) { if (/^Don't sign/.test(e.message)) throw e; no("unreadable"); }
+    return r;
+  }
+  /** bytes: a rationale file. Finds the vote it belongs to, by fingerprint. Returns { vote, hash, tally, conclusion, title }. */
+  function matchRationale(r, bytes) {
+    const hash = hex(blake2b(bytes, 32)), vote = r.votes.find(v => v.hash === hash); if (!vote) return { vote: null, hash };
+    let b = {}; try { b = JSON.parse(new TextDecoder().decode(bytes)).body || {}; } catch { /* shown as unreadable */ }
+    return { vote, hash, sameAction: b.govActionId === vote.action, tally: b.internalVote && typeof b.internalVote === "object" ? b.internalVote : null, summary: String(b.summary || ""), conclusion: String(b.conclusion || "") };
+  }
+  return { read, explain, matchRationale };
+});

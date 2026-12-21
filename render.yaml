@@ -24,6 +24,10 @@ services:
         sync: false        # optional: Discord channel webhook URL; the tool posts vote progress there
       - key: DATA_DIR
         value: /data       # points to the persistent disk below
+      - key: HOST
+        value: 0.0.0.0     # the tool listens only on its own computer unless told otherwise
+      - key: CLIENT_IP_HEADER
+        sync: false        # optional: the header in which the host puts a visitor's real address, see README
     disk:
       name: rationale-data
       mountPath: /data

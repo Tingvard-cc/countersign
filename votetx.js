@@ -46,31 +46,37 @@ function enc(x) {
 }
 
 // Decoder that keeps the raw bytes of every item (needed to copy scripts and datums exactly).
-function dec(buf, pos = 0) {
+// Refuses anything cut off, too long or nested too deep: the input may be a stranger's file.
+function dec(buf, pos = 0, depth = 0) {
   const start = pos, ib = buf[pos++], major = ib >> 5, ai = ib & 31;
+  const bad = () => { throw new Error("The file is damaged (bad CBOR)."); };
+  if (ib === undefined || depth > 64) bad();
+  if (ai >= 24 && ai <= 27 && pos + (1 << (ai - 24)) > buf.length) bad();
+  const more = () => { if (pos >= buf.length) bad(); return buf[pos] !== 0xff; };
+  const item = at => dec(buf, at, depth + 1);
   let n;
   if (ai < 24) n = BigInt(ai);
   else if (ai === 24) n = BigInt(buf[pos++]);
   else if (ai === 25) { n = BigInt(buf.readUInt16BE(pos)); pos += 2; }
   else if (ai === 26) { n = BigInt(buf.readUInt32BE(pos)); pos += 4; }
   else if (ai === 27) { n = buf.readBigUInt64BE(pos); pos += 8; }
-  else if (ai === 31) n = null; // indefinite
-  else throw new Error("bad CBOR");
+  else if (ai === 31 && major >= 2 && major <= 5) n = null; // indefinite
+  else bad();
   let value;
   if (major === 0) value = n;
   else if (major === 1) value = -1n - n;
   else if (major === 2 || major === 3) {
-    if (n === null) { const parts = []; while (buf[pos] !== 0xff) { const r = dec(buf, pos); parts.push(r.value); pos = r.end; } pos++; value = major === 2 ? Buffer.concat(parts) : parts.join(""); }
-    else { const b = buf.subarray(pos, pos + Number(n)); pos += Number(n); value = major === 2 ? Buffer.from(b) : b.toString("utf-8"); }
+    if (n === null) { const parts = []; while (more()) { const r = item(pos); if (r.major !== major) bad(); parts.push(r.value); pos = r.end; } pos++; value = major === 2 ? Buffer.concat(parts) : parts.join(""); }
+    else { if (n > BigInt(buf.length - pos)) bad(); const b = buf.subarray(pos, pos + Number(n)); pos += Number(n); value = major === 2 ? Buffer.from(b) : b.toString("utf-8"); }
   } else if (major === 4) {
     value = [];
-    if (n === null) { while (buf[pos] !== 0xff) { const r = dec(buf, pos); value.push(r); pos = r.end; } pos++; }
-    else for (let i = 0n; i < n; i++) { const r = dec(buf, pos); value.push(r); pos = r.end; }
+    if (n === null) { while (more()) { const r = item(pos); value.push(r); pos = r.end; } pos++; }
+    else for (let i = 0n; i < n; i++) { const r = item(pos); value.push(r); pos = r.end; }
   } else if (major === 5) {
     value = [];
-    const step = () => { const k = dec(buf, pos); const v = dec(buf, k.end); value.push([k, v]); pos = v.end; };
-    if (n === null) { while (buf[pos] !== 0xff) step(); pos++; } else for (let i = 0n; i < n; i++) step();
-  } else if (major === 6) { const r = dec(buf, pos); value = { tag: Number(n), item: r }; pos = r.end; }
+    const step = () => { const k = item(pos); const v = item(k.end); value.push([k, v]); pos = v.end; };
+    if (n === null) { while (more()) step(); pos++; } else for (let i = 0n; i < n; i++) step();
+  } else if (major === 6) { const r = item(pos); value = { tag: Number(n), item: r }; pos = r.end; }
   else if (major === 7) value = ai;
   return { major, value, start, end: pos, raw: buf.subarray(start, pos) };
 }
@@ -92,6 +98,48 @@ const VOTE_REDEEMER = new CMap([]);         // {} — as `--vote-redeemer-value 
 const VOTE_CODE = { no: 0, yes: 1, abstain: 2 };
 const input = (txHash, ix) => [Buffer.from(txHash, "hex"), ix];
 const cmpBuf = (a, b) => Buffer.compare(a, b);
+
+// A vote transaction works for three days. After that, one that was signed and set aside can't be used any more.
+const LIFETIME = 3 * 86400;                  // slots; one slot is one second
+const MAX_FEE = 2000000n;                    // 2 ada. A vote costs well under 1; more means the chain service gave wrong numbers
+// The chain service says which slot it is now. On a public network that follows from the clock, so a wrong answer is noticed:
+// otherwise it could make a vote that seems to work for three days work for a year.
+const SLOT_ZERO = require("./offline").SLOT_ZERO[SETTINGS.network], SLACK = 900;
+async function readTip() {
+  const [tip] = await koios("/tip"), slot = Number(tip.abs_slot);
+  if (!Number.isInteger(slot)) throw new Error("The chain service gave no time.");
+  if (SLOT_ZERO !== undefined && Math.abs(SLOT_ZERO + slot - Date.now() / 1000) > SLACK) throw new Error("The chain service and this server's clock disagree about the time by more than 15 minutes, so nothing was built. Check the server's clock, or try again later.");
+  return tip;
+}
+const lastSlot = (tip, scriptUpper = null) => Math.min(Number(tip.abs_slot) + LIFETIME, scriptUpper ?? Infinity);
+const untilDate = (tip, slot) => new Date(Date.now() + (slot - Number(tip.abs_slot)) * 1000).toISOString();
+function feeOk(fee, collateral = 0n) {
+  if (BigInt(fee) > MAX_FEE || BigInt(collateral) > 2n * MAX_FEE) throw new Error("The fee came out far too high, so nothing was built. The chain service may be giving wrong numbers.");
+}
+function checkVotes(votes) {
+  if (!votes.length) throw new Error("There are no votes to build.");
+  if (new Set(votes.map(v => `${v.txId}#${v.index}`)).size !== votes.length) throw new Error("The same action is in this vote twice.");
+  if (!votes.every(v => /^[0-9a-f]{64}$/.test(v.txId) && Number.isInteger(v.index) && Object.hasOwn(VOTE_CODE, v.vote) && /^[0-9a-f]{64}$/.test(v.hash) && typeof v.url === "string")) throw new Error("A vote is incomplete.");
+}
+// Does the built transaction hold exactly these votes: action, vote, address and fingerprint of each, by the right voter, and nothing else?
+function sameVotes(body, votes, voterKind, hotHex) {
+  const voters = mapGet(body, 19).value;
+  if (voters.length !== 1) return false;
+  const [voter, procs] = voters[0];
+  if (Number(voter.value[0].value) !== voterKind || voter.value[1].value.toString("hex") !== hotHex) return false;
+  const text = (txId, index, code, url, hash) => [txId, index, code, url, hash].join(" ");
+  const built = procs.value.map(([id, p]) => text(id.value[0].value.toString("hex"), id.value[1].value, p.value[0].value, p.value[1].value[0].value, p.value[1].value[1].value.toString("hex")));
+  return built.sort().join("\n") === votes.map(v => text(v.txId, v.index, VOTE_CODE[v.vote], v.url, v.hash)).sort().join("\n");
+}
+
+// Does this earlier transaction vote on one of these actions, but not in the same way?
+function otherVote(txCborHex, votes) {
+  const voters = mapGet(dec(Buffer.from(txCborHex, "hex")).value[0], 19).value;
+  return voters.some(([, procs]) => procs.value.some(([id, p]) => {
+    const v = votes.find(x => x.txId === id.value[0].value.toString("hex") && BigInt(x.index) === id.value[1].value);
+    return v && (p.value[0].value !== BigInt(VOTE_CODE[v.vote]) || p.value[1].value[1].value.toString("hex") !== v.hash);
+  }));
+}
 
 function value(lovelace, assets) {   // assets: { policyHex: { nameHex: qty } }
   const pols = Object.keys(assets || {}).sort();
@@ -117,7 +165,7 @@ function scriptDataHash(redeemersCbor, costModelV3) {
  *   signers: [keyHashHex, ...],   required signers
  *   credentialScript, nftScript: Buffer (Plutus V3 flat bytes, as in the witness set)
  *   exUnits: { spend: [mem, steps], vote: [mem, steps] },
- *   fee, costModelV3: [..], collateralPercent
+ *   fee, costModelV3: [..], collateralPercent, lastSlot
  * }
  */
 function buildTx(spec) {
@@ -148,7 +196,7 @@ function buildTx(spec) {
     [[4, 0], [VOTE_REDEEMER, spec.exUnits.vote.map(BigInt)]]]);
   const redeemersCbor = enc(redeemers);
 
-  // Field order as the credential-manager / cardano-cli build writes it: 0,13,1,16,17,2,14,11,19
+  // Field order as the credential-manager / cardano-cli build writes it: 0,13,1,16,17,2,3,14,11,19
   const body = new CMap([
     [0, set(inputs)],
     [13, set([input(spec.collateralUtxo.txHash, spec.collateralUtxo.index)])],
@@ -156,6 +204,7 @@ function buildTx(spec) {
     [16, collOut],
     [17, totalCollateral],
     [2, fee],
+    [3, BigInt(spec.lastSlot)],
     [14, set(spec.signers.map(h => Buffer.from(h, "hex")).sort(cmpBuf))],
     [11, scriptDataHash(redeemersCbor, spec.costModelV3)],
     [19, voting]]);
@@ -215,6 +264,7 @@ const subsets = (arr, k) => k === 0 ? [[]] : arr.flatMap((x, i) => subsets(arr.s
  */
 async function buildNftVoteTransaction({ votes, adminAddress, hotHex, signerSets }) {
   const checks = [];
+  checkVotes(votes);
   const group = await votingGroup();
   const [hotTxHash, hotIx] = group.utxo.split("#");
   const [hotU] = (await koios("/address_utxos", { _addresses: [HOT_NFT_ADDR], _extended: true }))
@@ -232,7 +282,7 @@ async function buildNftVoteTransaction({ votes, adminAddress, hotHex, signerSets
   const payU = adminUtxos[0];
   if (Number(payU.value) < 5000000) throw new Error("The administrator's largest ada-only UTxO has less than 5 ada.");
 
-  const tip = await koios("/tip");
+  const tip = [await readTip()];
   const [p] = await koios(`/epoch_params?_epoch_no=${tip[0].epoch_no}`);
   const params = { min_fee_a: p.min_fee_a, min_fee_b: p.min_fee_b, price_mem: p.price_mem, price_step: p.price_step };
   const base = {
@@ -242,10 +292,11 @@ async function buildNftVoteTransaction({ votes, adminAddress, hotHex, signerSets
     feeUtxo: { txHash: payU.tx_hash, index: payU.tx_index, lovelace: Number(payU.value) },
     collateralUtxo: { txHash: payU.tx_hash, index: payU.tx_index, lovelace: Number(payU.value) },
     changeAddress: adminAddress, credentialScript, nftScript,
-    costModelV3: p.cost_models.PlutusV3, collateralPercent: p.collateral_percent };
+    costModelV3: p.cost_models.PlutusV3, collateralPercent: p.collateral_percent, lastSlot: lastSlot(tip[0]) };
 
-  const variants = [];
-  for (const signers of (signerSets || subsets(group.keyHashes, group.threshold))) {
+  const variants = [], sets = signerSets || subsets(group.keyHashes, group.threshold);
+  if (sets.length > 20) throw new Error(`There are ${sets.length} possible sets of signers. Use "Cast the vote", where the signers say who they are first.`);
+  for (const signers of sets) {
     if (!signers.every(k => group.keyHashes.includes(k))) throw new Error("A chosen signer is not in the voting group.");
     let spec = { ...base, signers, exUnits: { spend: [14000000, 10000000000 / 2].map(Math.floor), vote: [2000000, 1000000000] }, fee: 2000000 };
     let ex = await evaluate(buildTx(spec).txCbor);
@@ -258,6 +309,7 @@ async function buildNftVoteTransaction({ votes, adminAddress, hotHex, signerSets
     const within = ["spend", "vote"].every(k => final[k][0] <= spec.exUnits[k][0] && final[k][1] <= spec.exUnits[k][1]);
     if (!within) throw new Error("Execution budget grew after setting the fee; try again.");
     if (BigInt(spec.fee) < minFee(built.txCbor, signers.length + 1, spec.exUnits, params)) throw new Error("Fee below minimum.");
+    feeOk(spec.fee, built.totalCollateral);
     variants.push({ signers, txId: built.txId, fee: spec.fee, exUnits: spec.exUnits, txCbor: built.txCbor.toString("hex") });
   }
 
@@ -268,37 +320,44 @@ async function buildNftVoteTransaction({ votes, adminAddress, hotHex, signerSets
   checks.push(["Hot NFT returns to its script address", mapGet(back, 0).value.equals(bech32Bytes(HOT_NFT_ADDR))]);
   checks.push(["Hot NFT datum (voting group) unchanged", mapGet(back, 2).value[1].value.item.value.equals(Buffer.from(hotU.inline_datum.bytes, "hex"))]);
   checks.push(["Hot NFT value unchanged", (() => { const v = mapGet(back, 1).value; return BigInt(v[0].value) === BigInt(hotU.value); })()]);
-  checks.push(["Votes as in the vote package", mapGet(body, 19).value[0][1].value.length === votes.length]);
+  checks.push(["Votes as in the vote package", sameVotes(body, votes, 1, hotHex)]);
+  checks.push(["Only the fee is spent; the change returns to the fee address", outs.length === 2 && outs[1].value[0].value.equals(bech32Bytes(adminAddress)) && BigInt(outs[1].value[1].value) === BigInt(payU.value) - BigInt(variants[0].fee)]);
   checks.push(["Scripts accepted by the node for every signer set", true]);
-  return { variants, group, checks, payFrom: `${payU.tx_hash}#${payU.tx_index}`, epoch: tip[0].epoch_no };
+  return { variants, group, checks, payFrom: `${payU.tx_hash}#${payU.tx_index}`, epoch: tip[0].epoch_no, voterKind: 1, until: untilDate(tip[0], base.lastSlot) };
 }
 
 // ── Single-key and native-script members ────────────────────────────────────────────────────────
 // No scripts to run and nothing to spend but the fee:
 //   inputs      one ada-only UTxO of the fee payer
 //   outputs     change back to the fee payer
-//   validity    only if the native script has time locks
+//   validity    until three days from now, or earlier if the native script has a time lock
 //   votes       one voter (0 = hot key hash, 1 = hot native script), one procedure per governance action
 //   witnesses   the native script (key 1) for a script voter; signatures are added when assembling
 // The body does not name the signers, so one transaction serves any set that satisfies the credential;
 // only the fee depends on how many sign.
-// mustSpend: inputs of a vote transaction submitted earlier that may still reach the chain ("txhash#ix").
+// earlier: vote transactions submitted before that may still reach the chain, [{ txCbor, inputs: ["txhash#ix"], until }].
 // Spending them again makes the two transactions conflict, so at most one of them can ever be accepted.
 // (A credential-manager vote needs no such list: every vote spends the hot NFT's UTxO, so two always conflict.)
-async function buildSimpleVoteTransaction({ votes, adminAddress, hotHex, signerSets, mustSpend }) {
+async function buildSimpleVoteTransaction({ votes, adminAddress, hotHex, signerSets, earlier = [] }) {
+  checkVotes(votes);
+  const mustSpend = [...new Set(earlier.flatMap(x => x.inputs))];
   const type = SETTINGS.credential.type;
   const script = type === "native-script" ? SETTINGS.credential.script : null;
   const group = await votingGroup();                       // checks the credential against the chain
-  const tip = (await koios("/tip"))[0];
+  const tip = await readTip();
   const [p] = await koios(`/epoch_params?_epoch_no=${tip.epoch_no}`);
-  const { lower, upper } = script ? ns.validity(script, Number(tip.abs_slot)) : { lower: null, upper: null };
+  const locks = script ? ns.validity(script, Number(tip.abs_slot)) : { lower: null, upper: null };
+  const lower = locks.lower, upper = lastSlot(tip, locks.upper);
 
   const adaOnly = (await koios("/address_utxos", { _addresses: [adminAddress], _extended: true }))
     .filter(u => !(u.asset_list || []).length && !u.reference_script && !u.inline_datum && !u.datum_hash)
     .sort((a, b) => Number(b.value) - Number(a.value));
   const ref = u => `${u.tx_hash}#${u.tx_index}`;
-  let payUs = (mustSpend || []).length ? adaOnly.filter(u => mustSpend.includes(ref(u))) : [];
+  let payUs = mustSpend.length ? adaOnly.filter(u => mustSpend.includes(ref(u))) : [];
   if (!payUs.length) payUs = adaOnly.slice(0, 1);
+  // An earlier one whose payment is gone can't be blocked any more. That matters only if it says something else about the same action.
+  for (const x of earlier) if (!x.inputs.some(i => payUs.some(u => ref(u) === i)) && otherVote(x.txCbor, votes))
+    throw new Error(`A different vote on the same action was sent earlier, and it could still arrive and replace this one. The chain service says its payment was spent, but not by that vote. Wait until it can't arrive any more (${x.until || "three days after it was made"}), or check in an explorer what spent ${x.inputs[0]}.`);
   payUs.sort((a, b) => cmpBuf(Buffer.from(a.tx_hash, "hex"), Buffer.from(b.tx_hash, "hex")) || a.tx_index - b.tx_index);
   if (!payUs.length) throw new Error("The fee address has no ada-only UTxO to pay the fee.");
   const payU = { value: String(payUs.reduce((t, u) => t + BigInt(u.value), 0n)) };          // what the inputs hold together
@@ -315,7 +374,7 @@ async function buildSimpleVoteTransaction({ votes, adminAddress, hotHex, signerS
       [0, set(payUs.map(u => input(u.tx_hash, u.tx_index)))],
       [1, [[bech32Bytes(adminAddress), change]]],
       [2, BigInt(fee)],
-      ...(upper !== null ? [[3, BigInt(upper)]] : []),
+      [3, BigInt(upper)],
       ...(lower !== null ? [[8, BigInt(lower)]] : []),
       [19, voting]]);
     const bodyCbor = enc(body);
@@ -323,11 +382,11 @@ async function buildSimpleVoteTransaction({ votes, adminAddress, hotHex, signerS
   };
   const feeFor = (txCbor, vkeys) => BigInt(p.min_fee_a * (txCbor.length + vkeys * 101 + 6) + p.min_fee_b);
 
-  const sets = signerSets || (script ? ns.minimalSigners(script, lower, upper).sets : [[hotHex]]);
+  const sets = signerSets || (script ? ns.minimalSigners(script, locks.lower, locks.upper).sets : [[hotHex]]);
   const variants = [];
   for (const signers of sets) {
     if (!signers.every(k => group.keyHashes.includes(k))) throw new Error("A chosen signer is not a key of the hot credential.");
-    if (script ? !ns.satisfied(script, signers, lower, upper) : !(signers.length === 1 && signers[0] === hotHex))
+    if (script ? !ns.satisfied(script, signers, locks.lower, locks.upper) : !(signers.length === 1 && signers[0] === hotHex))
       throw new Error(script ? "These signers do not satisfy the hot credential's script." : "Only the hot key can sign.");
     let fee = 0n, built = build(fee);
     for (let i = 0; i < 4; i++) {                       // the fee's own size can change the fee
@@ -336,22 +395,23 @@ async function buildSimpleVoteTransaction({ votes, adminAddress, hotHex, signerS
       fee = need; built = build(fee);
     }
     if (fee < feeFor(built.txCbor, signers.length + 1)) throw new Error("Fee below minimum.");
+    feeOk(fee);
     variants.push({ signers, txId: built.txId, fee: Number(fee), txCbor: built.txCbor.toString("hex") });
   }
 
   // Checks on what was built, decoded back.
   const t = dec(Buffer.from(variants[0].txCbor, "hex")), body = t.value[0];
-  const [voter, procs] = mapGet(body, 19).value[0];
+  const [voter] = mapGet(body, 19).value[0];
   const outs = mapGet(body, 1).value;
   const checks = [
     [`Voter is ${NAME}'s hot ${script ? "script" : "key"}`, Number(voter.value[0].value) === (script ? 1 : 0) && voter.value[1].value.toString("hex") === hotHex],
-    ["Votes as in the vote package", procs.value.length === votes.length],
+    ["Votes as in the vote package", sameVotes(body, votes, script ? 1 : 0, hotHex)],
     ["Only the fee is spent; the change returns to the fee address",
       outs.length === 1 && outs[0].value[0].value.equals(bech32Bytes(adminAddress)) && BigInt(outs[0].value[1].value) === BigInt(payU.value) - BigInt(variants[0].fee)],
-    ...(script ? [["The signers satisfy the script" + (lower !== null || upper !== null ? " within the validity interval" : ""), true]] : []),
+    ...(script ? [["The signers satisfy the script" + (locks.lower !== null || locks.upper !== null ? " within the validity interval" : ""), true]] : []),
   ];
   return { variants, group, checks, payFrom: payUs.map(ref).join(", "), epoch: tip.epoch_no,
-           validity: { lower, upper } };
+           voterKind: script ? 1 : 0, until: untilDate(tip, upper) };
 }
 
 async function buildVoteTransaction(args) {
@@ -364,16 +424,18 @@ const ED25519_DER_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
 
 // A cardano-cli witness file (TextEnvelope "TxWitness ConwayEra"): cborHex = [0, [vkey, signature]].
 function parseWitness(text) {
+  if (text.length > 16000) throw new Error("the file is too large for a signature");
   let env;
   try { env = JSON.parse(text); } catch { throw new Error("not a JSON witness file"); }
   if (!env || typeof env.cborHex !== "string") throw new Error("no cborHex in the file");
   if (!/Witness/i.test(String(env.type || ""))) throw new Error(`file type is "${env.type}", expected a witness (TxWitness ConwayEra)`);
+  if (!/^([0-9a-f]{2})+$/i.test(env.cborHex)) throw new Error("the file is damaged");
   let w = dec(Buffer.from(env.cborHex, "hex"));
   if (w.major === 4 && w.value.length === 2 && w.value[0].major === 0) {
     if (w.value[0].value !== 0n) throw new Error("not a key witness (bootstrap witnesses are not supported)");
     w = w.value[1];
   }
-  if (w.major !== 4 || w.value.length !== 2) throw new Error("unexpected witness layout");
+  if (w.major !== 4 || w.value.length !== 2 || w.value[0].major !== 2 || w.value[1].major !== 2) throw new Error("unexpected witness layout");
   const vkey = w.value[0].value, sig = w.value[1].value;
   if (!Buffer.isBuffer(vkey) || vkey.length !== 32 || !Buffer.isBuffer(sig) || sig.length !== 64) throw new Error("unexpected key or signature size");
   return { vkey, sig, keyHash: blake2b224(vkey) };
@@ -414,13 +476,13 @@ async function inputsUnspent(txCborHex) {
   return { ok: spent.length === 0, spent };
 }
 
-// Submit a signed transaction through Koios. Returns the transaction ID.
-// Whether a transaction is on-chain (Koios tx_status: num_confirmations is null for an unknown transaction).
-async function txOnChain(txId) {
-  try {
-    const [row] = await koios("/tx_status", { _tx_hashes: [txId] });
-    return !!row && row.num_confirmations !== null && row.num_confirmations !== undefined;
-  } catch { return false; }
+// How many confirmations a transaction has, or null if it isn't on the chain. Throws if the chain service doesn't say:
+// "no answer" must never pass for "not there".
+async function confirmations(txId) {
+  let rows; try { rows = await koios("/tx_status", { _tx_hashes: [txId] }); } catch { rows = null; }
+  if (!Array.isArray(rows)) throw new Error("The chain service didn't answer, so Countersign can't tell whether the vote has arrived. Try again in a minute.");
+  const n = (rows.find(r => r.tx_hash === txId) || {}).num_confirmations;
+  return n === null || n === undefined ? null : Number(n);
 }
 
 // The inputs a transaction spends ("txhash#ix"), collateral included.
@@ -430,13 +492,14 @@ function txInputs(txCborHex) {
     .map(i => `${i.value[0].value.toString("hex")}#${Number(i.value[1].value)}`);
 }
 
+// Submit a signed transaction through Koios. Returns what the service answered: normally the transaction's ID. That is a promise, not proof.
 async function submitTx(txCbor) {
   const r = await fetch(KOIOS + "/submittx", { method: "POST", headers: { "Content-Type": "application/cbor" },
     body: txCbor, signal: AbortSignal.timeout(60000) });
   const text = await r.text();
   if (!r.ok) throw new Error(`The node refused the transaction: ${text.slice(0, 800)}`);
-  return text.replace(/"/g, "").trim();
+  return text.replace(/"/g, "").trim().toLowerCase();
 }
 
-module.exports = { inputsUnspent, submitTx, txOnChain, txInputs, parseWitness, verifySignature, paymentKeyHash, assemble,
+module.exports = { sameVotes, checkVotes, inputsUnspent, submitTx, confirmations, txInputs, parseWitness, verifySignature, paymentKeyHash, assemble,
   buildTx, minFee, buildVoteTransaction, evaluate, enc, dec, mapGet, untag, bech32Bytes, Tag, Raw, CMap };

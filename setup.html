@@ -98,8 +98,7 @@
         <tbody id="people"></tbody>
       </table>
       <button class="btn light" id="addPerson" style="margin-top:8px;">+ Add person</button>
-      <label>Password everyone starts with (each person changes it after logging in)</label>
-      <input type="text" id="password" value="">
+      <p class="sub" style="margin-top:12px;">Each person gets a one-time password when you save, and chooses their own at the first login.</p>
     </div>
 
     <div class="card">
@@ -116,7 +115,8 @@
 </div>
 
 <script>
-const TOKEN = new URLSearchParams(location.search).get("token") || "";
+const here = new URL(location.href), TOKEN = here.searchParams.get("token") || sessionStorage.getItem("cs_setup") || "";
+if (here.searchParams.has("token")) { sessionStorage.setItem("cs_setup", TOKEN); here.searchParams.delete("token"); history.replaceState(null, "", here); }   // not left in the address
 if (!TOKEN) document.getElementById("tokenProblem").classList.remove("hidden");
 let network = "mainnet", found = null;
 const $ = id => document.getElementById(id);
@@ -124,8 +124,8 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 const short = h => h.slice(0, 8) + "…" + h.slice(-4);
 
 async function api(op, body) {
-  const r = body ? await fetch("/api/setup/" + op, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: TOKEN, ...body }) })
-                 : await fetch(`/api/setup/${op}&token=${encodeURIComponent(TOKEN)}`);
+  const r = body ? await fetch("/api/setup/" + op, { method: "POST", headers: { "Content-Type": "application/json", "X-Token": TOKEN }, body: JSON.stringify(body) })
+                 : await fetch("/api/setup/" + op, { headers: { "X-Token": TOKEN } });
   const d = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
   if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
   return d;
@@ -157,10 +157,10 @@ $("lookBtn").onclick = async () => {
       ["Cold credential", `${d.coldScript ? "script" : "key"} ${d.coldHex}`],
       ["Hot credential", d.hotHex ? `${d.hotScript ? "script" : "key"} ${d.hotHex}` : "none authorised"],
       ["Type", TYPE_NAME[d.type] || "—"],
-      ...(d.hotNftAddress ? [["Hot NFT", `${d.hotNftAddress}<br>${d.hotNftUnit}`]] : []),
-      ...(d.keyHashes.length ? [["Signing keys", d.keyHashes.map((k, i) => `${i + 1}. ${k}`).join("<br>")], ["Signatures needed", d.threshold]] : []),
+      ...(d.hotNftAddress ? [["Hot NFT", [d.hotNftAddress, d.hotNftUnit]]] : []),
+      ...(d.keyHashes.length ? [["Signing keys", d.keyHashes.map((k, i) => `${i + 1}. ${k}`)], ["Signatures needed", d.threshold]] : []),
     ];
-    $("detected").innerHTML = `<div class="box ${supported ? "ok" : "warn"}"><table class="facts">${rows.map(([k, v]) => `<tr><td>${k}</td><td>${typeof v === "string" && v.includes("<br>") ? v : esc(v)}</td></tr>`).join("")}</table>
+    $("detected").innerHTML = `<div class="box ${supported ? "ok" : "warn"}"><table class="facts">${rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${[v].flat().map(esc).join("<br>")}</td></tr>`).join("")}</table>
       ${d.notes.map(n => `<div style="margin-top:6px;">${esc(n)}</div>`).join("")}</div>`;
     if (!supported) { $("rest").classList.add("hidden"); return; }
     $("rest").classList.remove("hidden");
@@ -173,7 +173,7 @@ $("lookBtn").onclick = async () => {
 function keyOptions(selected) {
   const keys = (found && found.keyHashes) || [];
   return `<option value="">— does not sign —</option>` +
-    keys.map((k, i) => `<option value="${k}" ${k === selected ? "selected" : ""}>Key ${i + 1} · ${short(k)}</option>`).join("");
+    keys.map((k, i) => `<option value="${esc(k)}" ${k === selected ? "selected" : ""}>Key ${i + 1} · ${esc(short(k))}</option>`).join("");
 }
 function addRow(p = {}) {
   const tr = document.createElement("tr");
@@ -224,9 +224,8 @@ $("saveBtn").onclick = async () => {
   const settings = {
     member: { name: $("name").value.trim(), ...($("author").value.trim() ? { authorName: $("author").value.trim() } : {}), coldCredentialHex: d.coldHex },
     network, ...(network === "devnet" ? { koiosUrl: $("koiosUrl").value.trim() } : {}),
-    people, defaultPassword: $("password").value, credential };
+    people, credential };
   const msg = $("saveMsg");
-  if ((settings.defaultPassword || "").length < 10) { msg.innerHTML = '<div class="box bad">Choose a starting password of at least 10 characters.</div>'; return; }
   const signers = new Set(people.map(p => p.keyHash).filter(Boolean));
   if (d.threshold && signers.size < d.threshold) {
     msg.innerHTML = `<div class="box bad">Link at least ${d.threshold} signing key${d.threshold > 1 ? "s" : ""} to people: a vote needs ${d.threshold} signature${d.threshold > 1 ? "s" : ""}.</div>`; return;
@@ -234,8 +233,12 @@ $("saveBtn").onclick = async () => {
   $("saveBtn").disabled = true; msg.innerHTML = '<div class="box">Checking against the chain and saving…</div>';
   try {
     const r = await api("save", { settings });
-    msg.innerHTML = `<div class="box ok">Saved to <code>${esc(r.file)}</code>. Starting the tool…</div>`;
-    setTimeout(() => location.href = "/", 2500);
+    msg.innerHTML = `<div class="box ok">Saved to <code>${esc(r.file)}</code>.</div>
+      <div class="box warn"><b>One-time passwords. They are shown only now.</b>
+      <table class="facts" style="margin:8px 0;">${r.passwords.map(p => `<tr><td>${esc(p.name)}</td><td class="mono">${esc(p.password)}</td></tr>`).join("")}</table>
+      Give each person theirs privately. They choose their own at the first login. If one is lost, an administrator can make a new one.
+      <p style="margin:10px 0 0;"><button class="btn" id="goVote">I have written them down. Continue</button></p></div>`;
+    $("goVote").onclick = () => location.href = "/";
   } catch (e) { msg.innerHTML = `<div class="box bad">${esc(e.message)}</div>`; $("saveBtn").disabled = false; }
 };
 </script>

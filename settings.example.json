@@ -11,7 +11,6 @@
     { "id": "sam",   "name": "Sam" },
     { "id": "robin", "name": "Robin" }
   ],
-  "defaultPassword": "change-me",
   "credential": {
     "type": "credential-manager",
     "hotNftAddress": "addr1...",

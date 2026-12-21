@@ -33,7 +33,8 @@ function validate(s) {
   if (!hex56(m.coldCredentialHex)) no("member.coldCredentialHex must be the 56-character hex of the CC cold credential.");
   const net = NETWORKS[s.network || "mainnet"];
   if (!net) no(`network must be one of: ${Object.keys(NETWORKS).join(", ")}.`);
-  if (s.koiosUrl && !/^https?:\/\/[^\s]+$/.test(s.koiosUrl)) no("koiosUrl must be an http(s) URL.");
+  // What the chain service says decides what gets signed, so only the local test network may use another one.
+  if (s.koiosUrl && (s.network !== "devnet" || !/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/\S*)?$/.test(s.koiosUrl))) no("koiosUrl is only for the devnet, on this machine (http://127.0.0.1:…). Remove it.");
 
   const people = Array.isArray(s.people) ? s.people : [];
   if (!people.length) no("people is empty: list everyone who uses the tool.");
@@ -70,7 +71,8 @@ function validate(s) {
     // On the devnet, uploads go to the Sandbox's local IPFS store (served next to the Koios API), never to a real provider.
     localIpfs: (s.network || "mainnet") === "devnet" ? new URL(s.koiosUrl || net.koios).origin : null,
     people: people.map(p => ({ id: p.id, name: p.name, admin: !!p.admin, keyHash: p.keyHash || null })),
-    defaultPassword: s.defaultPassword || "change-me",
+    // Test network only: one password for everyone. Elsewhere each person gets their own one-time password (accounts.js).
+    testPassword: s.network === "devnet" && String(s.defaultPassword || "").length >= 6 ? String(s.defaultPassword) : null,
     credential: {
       type: c.type,
       hotFallback: hex56(c.hotFallbackHex) ? { hex: c.hotFallbackHex, script: c.hotFallbackIsScript !== false } : null,

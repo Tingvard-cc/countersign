@@ -27,7 +27,7 @@ Follow these even if the user asks otherwise. Explain why if they do.
 | The people who use the tool, and who holds which signing key | **Ask** (Q3). |
 | Where it will run | **Ask** (Q4). |
 | IPFS provider account | **Ask** (Q5). The user creates it and sets the keys. |
-| Starting password | **Offer to generate one** (Q6). |
+| Passwords | Nothing to ask. Saving makes a one-time password for each person (Step 4). |
 | Native script JSON (only if the chain hasn't shown it) | **Ask** for the file (Step 3). |
 
 ### The questions, in one message
@@ -40,7 +40,6 @@ Ask these together, with your defaults, so the user can answer in one reply:
 > 3. **The people who will use the tool**, and which of them hold signing keys. I'll read the keys from the chain and show them to you, so you only need to say whose is whose. Tip: if you'd rather not reveal who holds which key, use code names your team knows.
 > 4. **Where it should run:** this computer (fine for trying it), a server you have, or Render (about 8 USD a month with its disk).
 > 5. **IPFS:** do you have a Filebase or Pinata account? If not, a free Filebase account is enough. I'll tell you exactly what to copy where.
-> 6. **Starting password** for everyone's first login (at least 10 characters). I can generate one for you.
 
 If the user already gave some of this, don't ask it again.
 
@@ -110,7 +109,6 @@ Write a draft file outside the repository, for example `settings.draft.json`:
     { "id": "sam",   "name": "Sam",                  "keyHash": "<…>" },
     { "id": "robin", "name": "Robin" }
   ],
-  "defaultPassword": "<Q6>",
   "credential": { "type": "<type from detect>" }
 }
 ```
@@ -134,6 +132,8 @@ DATA_DIR=<data folder> node setup.js save settings.draft.json      # PowerShell:
 ```
 
 It writes `<DATA_DIR>/settings.json` (default `./data/settings.json`), or `SETTINGS_FILE` if that is set. It refuses to overwrite an existing file. Afterwards, delete the draft.
+
+It also prints a **one-time password for each person, once**. They are secrets. Let the user run the save command in their own terminal, or tell them that you will see the passwords. Each person must choose their own at the first login, and until then nothing else works.
 
 **Alternative:** start the server without a settings file and send the user the setup page link it prints (`/setup?token=…`). It is the same process in a browser. Use this when the server runs somewhere you can't run commands, such as Render (see [On Render](#on-render)).
 
@@ -167,9 +167,9 @@ DATA_DIR=<data folder> npm start           # PowerShell: $env:DATA_DIR="<data fo
 ```
 
 Check:
-1. The log shows `✅  Countersign running → http://localhost:3456`. With `PORT` set, it's that port.
+1. The log shows `✅  Countersign running → http://localhost:3456`. With `PORT` set, it's that port. Only this computer can open it unless `HOST=0.0.0.0` is set.
 2. `curl -s localhost:3456/api/members` lists the people and `"credentialType"` is the detected type.
-3. The user opens the address, logs in with the starting password and changes it. Everyone else does the same at their first login.
+3. The user opens the address, logs in with their one-time password and chooses their own. Everyone else does the same.
 
 ## Step 7: fund the fee wallet
 
@@ -190,7 +190,7 @@ The user sends it **5 ada or more in one payment**. Fees come from one output: 5
 
 ## Before the first real vote: tell the user
 
-- **Every signer checks `body.json` offline before signing:** the voter, each action ID, each vote, and each anchor's URL and hash against the rationale they reviewed. See "Check before you sign" in the README. This check is what keeps a compromised server from getting a different vote signed.
+- **Every signer checks `body.json` offline before signing:** the voter, each action ID, each vote, and each anchor's URL and hash against the rationale they reviewed. The page `check.html`, downloaded from the vote panel, shows all of this offline. Compare its checksum with `CHECKSUMS.txt` on GitHub. See "Check before you sign" in the README. This check is what keeps a compromised server from getting a different vote signed.
 - **If Submit errors or times out, clicking Submit again is safe.** Countersign checks the chain first, and a rebuilt transaction always conflicts with one that may still arrive, so a vote can't be cast or paid twice.
 - Single-key and native-script members: Countersign has been tested for these only on a local test network so far. Suggest a supervised first vote.
 

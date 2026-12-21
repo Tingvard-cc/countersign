@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- This page may not contact anything. Download it and open it on an offline computer. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>Countersign — check a vote offline</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "Segoe UI", Roboto, sans-serif; background: #f0f2f5; color: #222; margin: 0; padding: 32px 16px; line-height: 1.5; }
+  .wrap { max-width: 720px; margin: 0 auto; }
+  .card { background: #fff; border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,0.06); padding: 24px 28px; margin-bottom: 18px; }
+  h1 { font-size: 1.5rem; margin: 0 0 6px; }
+  h2 { font-size: 1.05rem; margin: 0 0 10px; display: flex; align-items: center; gap: 10px; }
+  .num { background: #1565c0; color: #fff; border-radius: 50%; width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; font-size: 0.85rem; flex: none; }
+  p { margin: 0 0 10px; font-size: 0.93rem; }
+  .sub { color: #595959; }
+  label { font-size: 0.9rem; }
+  label.field { display: block; font-weight: 600; margin: 12px 0 4px; }
+  .box { border-radius: 8px; padding: 12px 14px; font-size: 0.9rem; margin: 12px 0; }
+  .ok { background: #edf7ee; border: 1px solid #b7dfba; }
+  .warn { background: #fff7e6; border: 1px solid #f3d28b; }
+  .bad { background: #fdecea; border: 1px solid #f5b5ae; }
+  .id { font-family: ui-monospace, Consolas, monospace; font-size: 0.95rem; word-break: break-all; background: #f6f8fa; border: 1px solid #d5dbe1; border-radius: 7px; padding: 12px; margin: 6px 0 10px; user-select: all; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <h1>Countersign <span class="sub" style="font-size:0.95rem;font-weight:400;">check a vote offline</span></h1>
+    <p>Shows what <code>body.json</code> really votes for, before you sign it. Use it on the computer where you sign.</p>
+    <p class="sub" style="margin:0;">Nothing you do here is sent anywhere. The page is blocked from contacting the internet, and it never asks for a key.</p>
+  </div>
+  <div class="card">
+    <h2><span class="num">1</span> Open body.json</h2>
+    <input type="file" id="file" aria-label="body.json"><div id="fileMsg" role="alert"></div>
+  </div>
+  <div class="card hidden" id="review">
+    <h2><span class="num">2</span> Check what it does</h2>
+    <div id="what"></div>
+    <div class="box warn"><b>The voter must be your committee's own voting ID.</b> Compare each action and vote with what your committee decided. Get the rationale from the archive in Countersign, or from IPFS.</div>
+    <label class="field" for="rationale">Check the rationale. Open the file that the vote points to:</label><input type="file" id="rationale">
+    <div id="rationaleMsg" role="status"></div>
+    <p class="sub">If everything is right, sign this same body.json the way you always do, with cc-sign or cardano-cli. If either of them shows a transaction ID, it must be the one above.</p>
+  </div>
+</div>
+<script src="offline.js"></script>
+<script src="voteview.js"></script>
+<script>
+(() => {
+  const C = Offline, $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const box = (kind, html) => `<div class="box ${kind}">${html}</div>`;
+  const ada = l => `${(Number(l) / 1e6).toFixed(2)} ada`;
+  const NAMES = { constitutional: "Yes", unconstitutional: "No", abstain: "Abstain", didNotVote: "Did not vote", againstVote: "Against voting" };
+  // A vote transaction (VoteView.explain), and a rationale file held against it (VoteView.matchRationale).
+  function voteHtml(r) {
+    return `<p><b style="font-size:1.05rem;">Cast ${r.votes.length === 1 ? "a vote" : `${r.votes.length} votes`}</b><br><span class="sub">${r.mainnet ? "Mainnet" : "Test network"}</span></p>
+      <p style="margin-bottom:4px;">The voter:</p><div class="id">${esc(r.voter)}</div>
+      ${r.votes.map(v => `<div style="border-top:1px solid #e3e6ea;margin-top:12px;padding-top:10px;"><p style="margin:0 0 4px;"><b style="font-size:1.05rem;">${esc(v.vote)}</b> on</p><div class="id">${esc(v.action)}</div>
+        <p class="sub" style="margin:8px 0 0;word-break:break-all;">Rationale: ${esc(v.url)}<br>Fingerprint: <code>${esc(v.hash)}</code></p></div>`).join("")}
+      ${r.people ? `<p style="margin:12px 0 4px;"><b>The voting group afterwards</b> (it must be the same as now)</p><ul style="margin:0;padding-left:20px;">${r.people.map(k => `<li><code style="word-break:break-all;">${esc(k)}</code></li>`).join("")}</ul>` : ""}
+      ${r.signers ? `<p style="margin:12px 0 4px;"><b>Must sign</b></p><ul style="margin:0;padding-left:20px;">${r.signers.map(k => `<li><code style="word-break:break-all;">${esc(k)}</code></li>`).join("")}</ul>` : ""}
+      ${r.standIn ? box("bad", "Practice only. This group doesn't use Intersect's contracts, so the page can't check what happens to its token.") : ""}
+      ${r.mainnet && !(r.until - Date.now() <= 4 * 864e5) ? box("bad", "This vote could be sent for more than four days from now. Countersign allows three. Don't sign it, unless this computer's clock is wrong.") : ""}
+      <p class="sub" style="margin-top:12px;">${r.from !== null ? `Can't be sent before <b>${esc(r.from instanceof Date ? C.dateText(r.from) : `slot ${r.from}`)}</b>. ` : ""}Can be sent until <b>${esc(r.until ? C.dateText(r.until) : `slot ${r.lastSlot}`)}</b>. Fee: ${ada(r.fee)}.<br>
+        Paid from ${r.inputs} output${r.inputs === 1 ? "" : "s"}. ${ada(r.returned)} goes back to <code style="word-break:break-all;">${esc(r.payer)}</code>. This must be the tool's fee wallet, not a wallet that you sign for: the page can't see how much is taken from it.<br>Transaction: <code style="word-break:break-all;">${r.txId}</code></p>`;
+  }
+  function rationaleHtml(m) {
+    if (!m.vote) return box("bad", `This file isn't behind any of these votes. If it should be, <b>don't sign</b>.<br><span class="sub">Its fingerprint: <code style="word-break:break-all;">${esc(m.hash)}</code></span>`);
+    if (!m.sameAction) return box("bad", "This is the file behind the vote, but it is about another governance action. <b>Don't sign.</b>");
+    const n = k => Number.isInteger(m.tally && m.tally[k]) ? m.tally[k] : "?";
+    return box("ok", `This is exactly the rationale behind the vote <b>${esc(m.vote.vote)}</b>.`) + `<p class="sub">Internal vote: ${Object.keys(NAMES).map(k => `${NAMES[k]} ${n(k)}`).join(" · ")}</p>
+      <p><b>Summary</b><br>${esc(m.summary)}</p><p><b>Conclusion</b></p><div style="white-space:pre-wrap;">${esc(m.conclusion)}</div>`;
+  }
+  let shown = null;
+  $("file").onchange = async e => {
+    shown = null; $("review").classList.add("hidden"); $("fileMsg").innerHTML = $("rationaleMsg").innerHTML = ""; $("rationale").value = "";
+    try {
+      if (!e.target.files[0]) return;
+      const vote = VoteView.read(await e.target.files[0].text()); if (!vote) throw new Error("This isn't a body.json file.");
+      const r = VoteView.explain(vote); $("what").innerHTML = voteHtml(r); shown = r; $("review").classList.remove("hidden");
+    } catch (err) { $("fileMsg").innerHTML = box("bad", esc(err.message)); }
+  };
+  $("rationale").onchange = async e => { const f = e.target.files[0]; if (f && shown) $("rationaleMsg").innerHTML = rationaleHtml(VoteView.matchRationale(shown, new Uint8Array(await f.arrayBuffer()))); };
+})();
+</script>
+</body>
+</html>

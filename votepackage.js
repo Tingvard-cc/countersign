@@ -59,6 +59,8 @@ async function koiosPost(path, body) {
 //                       as many signatures as the smallest set that satisfies the script now
 //   credential-manager  the voting group in the hot NFT's datum; a majority
 const CRED_TYPE = SETTINGS.credential.type;
+const { majority } = require("./offline.js");                      // the contracts' rule for a group: half, rounded up
+const R = require("./rationale");
 async function votingGroup() {
   if (CRED_TYPE === "single-key") {
     const hot = await hotCredential();
@@ -86,8 +88,9 @@ async function nftVotingGroup() {
   const u = utxos.find(x => (x.asset_list || []).some(a => a.policy_id + a.asset_name === HOT_NFT_UNIT));
   if (!u) throw new Error(`${NAME}'s hot NFT was not found at its script address.`);
   const members = ((u.inline_datum || {}).value || {}).list || [];
-  const keyHashes = members.map(m => m.fields[0].bytes);
-  return { type: "credential-manager", utxo: `${u.tx_hash}#${u.tx_index}`, keyHashes, threshold: Math.floor(keyHashes.length / 2) + 1 };
+  const keyHashes = [...new Set(members.map(m => m.fields[0].bytes))];       // the contract counts each key once
+  if (!keyHashes.length || !keyHashes.every(k => /^[0-9a-f]{56}$/.test(k))) throw new Error("The voting group in the hot NFT could not be read.");
+  return { type: "credential-manager", utxo: `${u.tx_hash}#${u.tx_index}`, keyHashes, threshold: majority(keyHashes.length) };
 }
 
 async function alreadyVoted(hotHex, script = true) {
@@ -132,21 +135,10 @@ async function buildPackage(fileBytes, cidUri, members) {
   const { txId, index } = decodeGovAction(body.govActionId);
   const hash = blake2b256(fileBytes);
 
-  const iv = body.internalVote || {};
-  const counts = { constitutional: +iv.constitutional || 0, unconstitutional: +iv.unconstitutional || 0, abstain: +iv.abstain || 0 };
-  const total = counts.constitutional + counts.unconstitutional + counts.abstain + (+iv.didNotVote || 0) + (+iv.againstVote || 0);
-  if (total !== members) problems.push(`Internal vote adds up to ${total}, not ${members} members.`);
-  const top = Math.max(...Object.values(counts));
-  const leaders = Object.keys(counts).filter(k => counts[k] === top);
-  const vote = top > 0 && leaders.length === 1 ? leaders[0] : null;
-  if (!vote) problems.push("No single majority in the internal vote: the administrator must decide the on-chain vote.");
-  const concl = String(body.conclusion || "").toLowerCase();
-  if (vote === "constitutional" && (concl.includes("unconstitutional") || !concl.includes("constitutional")))
-    problems.push("Majority is Yes, but the conclusion does not read as constitutional.");
-  if (vote === "unconstitutional" && !concl.includes("unconstitutional"))
-    problems.push("Majority is No, but the conclusion does not say unconstitutional.");
-  if (vote === "abstain" && !concl.includes("abstain"))
-    problems.push("Majority is Abstain, but the conclusion does not say abstain.");
+  const { vote, why } = R.decide(body.internalVote, members);
+  if (!vote) problems.push(why);
+  const iv = Object.fromEntries(R.COUNT_KEYS.map(k => [k, Number.isInteger((body.internalVote || {})[k]) ? body.internalVote[k] : null]));   // numbers only: the page shows them
+  const odd = vote && R.mismatch(vote, body.conclusion); if (odd) problems.push(odd);
 
   const back = await fetchBack(cid);
   let ipfs;
@@ -167,7 +159,7 @@ async function buildPackage(fileBytes, cidUri, members) {
   const item = { txId, index, flag: vote ? VOTE_FLAG[vote] : null, url: `ipfs://${cid}`, hash };
   const command = voteCommands([item], group, hot);
 
-  return { govActionId: body.govActionId, txId, index, vote: vote ? VOTE_WORD[vote] : null, counts, internalVote: iv,
+  return { govActionId: body.govActionId, txId, index, vote: vote ? VOTE_WORD[vote] : null, internalVote: iv,
            anchorUrl: `ipfs://${cid}`, anchorHash: hash, ipfs, hotCredential: hot, group, item, command,
            problems, ready: problems.length === 0 };
 }
@@ -183,7 +175,7 @@ function voteCommands(items, group, hot) {
   L.push("orchestrator-cli vote \\", "  --utxo-file hot-nft.utxo \\", "  --hot-credential-script-file init-hot/credential.plutus \\");
   for (const it of items) {
     L.push(`  --governance-action-tx-id ${it.txId} \\`, `  --governance-action-index ${it.index} \\`,
-           `  ${it.flag || "--yes|--no|--abstain  # DECIDE: no single internal majority"} \\`,
+           `  ${it.flag || "--yes|--no|--abstain  # DECIDE: no internal majority"} \\`,
            `  --metadata-url ${it.url} \\`, `  --metadata-hash ${it.hash} \\`);
   }
   L.push("  --out-dir vote", "");
@@ -223,7 +215,7 @@ function cliVoteCommands(items, group, hot) {
   const src = group && group.script ? JSON.stringify(group.script) : "";
   const L = [`# 1. Vote file${items.length > 1 ? "s" : ""} (${items.length} vote${items.length > 1 ? "s" : ""} in one transaction)`];
   items.forEach((it, i) => {
-    L.push("cardano-cli conway governance vote create \\", `  ${it.flag || "--yes|--no|--abstain  # DECIDE: no single internal majority"} \\`,
+    L.push("cardano-cli conway governance vote create \\", `  ${it.flag || "--yes|--no|--abstain  # DECIDE: no internal majority"} \\`,
       `  --governance-action-tx-id ${it.txId} \\`, `  --governance-action-index ${it.index} \\`,
       script ? `  --cc-hot-script-hash ${hot.hex} \\` : `  --cc-hot-verification-key-hash ${hot.hex} \\`,
       `  --anchor-url ${it.url} \\`, `  --anchor-data-hash ${it.hash} \\`, `  --out-file vote-${i + 1}.vote`, "");
@@ -285,6 +277,8 @@ async function buildBatch(entries, members, opts = {}) {
         p.problems = p.problems.filter(x => !x.startsWith(ALREADY));
         p.ready = p.problems.length === 0; p.replaces = true;
       }
+      const twin = pkgs.find(x => x.txId === p.txId && x.index === p.index);
+      if (twin) { twin.problems.push(`Two uploaded rationales are for this action (${twin.slug} and ${e.slug}).`); continue; }
       pkgs.push({ slug: e.slug, ...p });
     } catch (err) { skipped.push({ slug: e.slug, reason: err.message }); }
   }
@@ -294,4 +288,4 @@ async function buildBatch(entries, members, opts = {}) {
   return { pkgs, skipped, group, command: voteCommands(pkgs.map(p => p.item), group, hot), problems, ready: problems.length === 0 };
 }
 
-module.exports = { blake2b224, blake2b256, HOT_NFT_ADDR, HOT_NFT_UNIT, KOIOS, votingGroup, hotCredential, decodeGovAction, buildPackage, buildBatch, hotToBech32, voteCommands, chainState };
+module.exports = { blake2b224, blake2b256, HOT_NFT_ADDR, HOT_NFT_UNIT, KOIOS, votingGroup, hotCredential, decodeGovAction, alreadyVoted, buildPackage, buildBatch, hotToBech32, voteCommands, chainState };

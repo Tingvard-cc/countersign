@@ -6,7 +6,6 @@
     { "id": "sam", "name": "Sam", "keyHash": "<56 hex: Sam's hot key hash>" },
     { "id": "robin", "name": "Robin", "keyHash": "<56 hex: Robin's hot key hash>" }
   ],
-  "defaultPassword": "change-me",
   "credential": {
     "type": "native-script",
     "script": {
