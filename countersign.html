@@ -763,7 +763,7 @@ async function gateInit() {
     }
     const container = document.getElementById("gateMembers");
     container.innerHTML = members.map(m =>
-      `<button class="member-btn" id="mb-${m.id}" onclick="gateSelectMember('${m.id}')">${m.name}</button>`
+      `<button class="member-btn" id="mb-${m.id}" onclick="gateSelectMember('${m.id}')">${escHtml(m.name)}</button>`
     ).join("");
   } catch {}
 
@@ -1195,6 +1195,9 @@ function renderProposalList() {
     return;
   }
 
+  // Titles come from the chain, written by whoever submitted the action: they go into the page only as escaped
+  // text, never into a script. The click handler gets just the row number and looks the rest up here.
+  shownProposals = visible.map(p => ({ pid: p.proposal_id || "", title: p.meta_json?.body?.title || null }));
   list.innerHTML = visible.map((p,i) => {
     const title=p.meta_json?.body?.title||null, pid=p.proposal_id||"";
     const type=fmtType(p.proposal_type||"");
@@ -1211,12 +1214,12 @@ function renderProposalList() {
     } else if (p.expiration) {
       countdownHtml = ` · Expires epoch ${p.expiration}`;
     }
-    return `<div class="proposal-row${done?" done-row":""}" id="prow-${i}" onclick="selectProposal(${i},'${esc(pid)}','${esc(title||"")}')">
+    return `<div class="proposal-row${done?" done-row":""}" id="prow-${i}" onclick="selectProposal(${i})">
       <div class="proposal-info">
         <div class="proposal-title ${title?"":"untitled"}">${title?esc(title):"(no title)"}${done?` <span style="font-size:0.72rem;font-weight:700;color:#2e7d32;background:#e8f5e9;border-radius:4px;padding:1px 6px;margin-left:4px;">✓ uploaded</span>`:""}
         </div>
         <div class="proposal-id" title="${esc(pid)}">${esc(short)}</div>
-        <div class="proposal-meta">${type}${countdownHtml}</div>
+        <div class="proposal-meta">${esc(type)}${countdownHtml}</div>
       </div>
       <button class="use-btn" id="usebtn-${i}">Use</button>
     </div>`;
@@ -1228,7 +1231,9 @@ function toggleArchivedProposals() {
   renderProposalList();
 }
 
-function selectProposal(i, pid, title) {
+let shownProposals = [];
+function selectProposal(i) {
+  const { pid, title } = shownProposals[i] || {};
   document.querySelectorAll(".proposal-row").forEach(r=>r.classList.remove("selected"));
   document.querySelectorAll(".use-btn").forEach(b=>{b.textContent="Use";b.classList.remove("used");});
   document.getElementById(`prow-${i}`).classList.add("selected");
@@ -1678,14 +1683,15 @@ function renderResetTable() {
       <tr>
         <td style="padding:6px 0;font-weight:600;color:#333;width:120px;">${escHtml(m.name)}</td>
         <td style="padding:6px 0;">
-          <button class="key-action-btn" onclick="resetMemberPassword('${m.id}','${escHtml(m.name)}')">
+          <button class="key-action-btn" onclick="resetMemberPassword('${m.id}')">
             Reset to default
           </button>
         </td>
       </tr>`).join("");
 }
 
-async function resetMemberPassword(targetUserId, targetName) {
+async function resetMemberPassword(targetUserId) {
+  const targetName = (members.find(m => m.id === targetUserId) || {}).name || targetUserId;
   const status = document.getElementById("resetStatus");
   if (!confirm(`Reset ${targetName}'s password back to the default password?`)) return;
   const token = sessionStorage.getItem("tv_token") || "";
