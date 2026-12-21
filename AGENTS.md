@@ -167,7 +167,7 @@ DATA_DIR=<data folder> npm start           # PowerShell: $env:DATA_DIR="<data fo
 ```
 
 Check:
-1. The log shows `✅  Countersign running → http://localhost:3456`. With `PORT` set, it's that port. Only this computer can open it unless `HOST=0.0.0.0` is set.
+1. The log shows `✅  Countersign running → http://localhost:3456`. With `PORT` set, it's that port. Only this computer can open it unless `HOST=0.0.0.0` is set (see [On your own server](#on-your-own-server)).
 2. `curl -s localhost:3456/api/members` lists the people and `"credentialType"` is the detected type.
 3. The user opens the address, logs in with their one-time password and chooses their own. Everyone else does the same.
 
@@ -181,6 +181,14 @@ DATA_DIR=<data folder> node -e 'console.log(require("./feewallet").loadWallet(pr
 
 The user sends it **5 ada or more in one payment**. Fees come from one output: 5 ada needed for the credential manager, 3 otherwise. The address and balance also show in the tool's vote panel.
 
+## On your own server
+
+By default only the server itself can open the tool. For the team to reach it:
+1. Set `HOST=0.0.0.0` and a `DATA_DIR` on a disk that is kept and backed up.
+2. Put HTTPS in front of it, with a reverse proxy such as Caddy or nginx. Never let people log in over plain HTTP. If the proxy runs on the same machine, leave `HOST` unset, so the proxy is the only way in.
+3. Behind a proxy, set `CLIENT_IP_HEADER` to the header in which the proxy puts the visitor's real address, for example `x-forwarded-for`. Without it, all visitors share one limit on wrong passwords. The proxy must set this header itself, not pass on what the visitor sent.
+4. Set `PUBLIC_URL` to the tool's address if Discord messages are used.
+
 ## On Render
 
 1. The user pushes this repository to their GitHub, or forks it.
@@ -191,7 +199,8 @@ The user sends it **5 ada or more in one payment**. Fees come from one output: 5
 ## Before the first real vote: tell the user
 
 - **Every signer checks `body.json` offline before signing:** the voter, each action ID, each vote, and each anchor's URL and hash against the rationale they reviewed. The page `check.html`, downloaded from the vote panel, shows all of this offline. Compare its checksum with `CHECKSUMS.txt` on GitHub. See "Check before you sign" in the README. This check is what keeps a compromised server from getting a different vote signed.
-- **If Submit errors or times out, clicking Submit again is safe.** Countersign checks the chain first, and a rebuilt transaction always conflicts with one that may still arrive, so a vote can't be cast or paid twice.
+- **If Submit errors or times out, clicking Submit again is safe.** Countersign checks the chain first and sends the same transaction again. If it says that an earlier, different vote could still arrive, wait until the time it names.
+- **`body.json` works for three days.** Sign and submit within that time. After that, the tool makes a new one.
 - Single-key and native-script members: Countersign has been tested for these only on a local test network so far. Suggest a supervised first vote.
 
 ## Troubleshooting
@@ -204,9 +213,15 @@ The user sends it **5 ada or more in one payment**. Fees come from one output: 5
 | `No set of signers can satisfy this script now` | The script's time locks exclude the current slot (expired, or not yet valid). |
 | `… already exists; delete it first` | `settings.json` exists. To redo the setup, the user deletes it (confirm with them first). |
 | `Settings problem: …` at start | `settings.json` breaks a rule; the message names it. Fix the file. |
+| Someone lost their password | An administrator makes a new one-time password in the tool. If the only administrator lost theirs, see "First run" in the README. |
+| Others can't open the tool | `HOST` isn't set. See [On your own server](#on-your-own-server). |
 | `No IPFS provider is configured` | Step 5 isn't done, or the server was started in a window without the variables. |
 | `Fix these first: … conclusion does not say …` | The rationale's vote and conclusion disagree. A writing issue for the user, not a setup issue. |
 | `The fee address's largest ada-only UTxO has less than 3 ada` (5 for the credential manager) | Fund the fee wallet in one payment (Step 7). |
+
+## Upgrading an earlier version
+
+Follow "Upgrading from an earlier version?" in the README before you update. Finish or cancel a vote that is being signed first, and tell the user that internal votes on open drafts have to be given again. `npm test` checks the new copy. It needs no keys and no network.
 
 ## Try it without a real seat
 
