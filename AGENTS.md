@@ -40,7 +40,7 @@ Ask these together, with your defaults, so the user can answer in one reply:
 > 3. **The people who will use the tool**, and which of them hold signing keys. I'll read the keys from the chain and show them to you, so you only need to say whose is whose. Tip: if you'd rather not reveal who holds which key, use code names your team knows.
 > 4. **Where it should run:** this computer (fine for trying it), a server you have, or Render (about 8 USD a month with its disk).
 > 5. **IPFS:** do you have a Filebase or Pinata account? If not, a free Filebase account is enough. I'll tell you exactly what to copy where.
-> 6. **Starting password** for everyone's first login. I can generate one for you.
+> 6. **Starting password** for everyone's first login (at least 10 characters). I can generate one for you.
 
 If the user already gave some of this, don't ask it again.
 

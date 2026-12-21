@@ -806,7 +806,7 @@ async function gateSubmit() {
       errEl.textContent = "";
       onLoggedIn();
     } else {
-      errEl.textContent = "Incorrect password.";
+      errEl.textContent = d.error || "Incorrect password.";
       input.classList.remove("shake"); void input.offsetWidth; input.classList.add("shake");
       input.value = "";
       setTimeout(() => { input.classList.remove("shake"); input.focus(); }, 400);
@@ -1836,8 +1836,8 @@ async function changePassword() {
   const newPassword = document.getElementById("newPassword").value;
   const status      = document.getElementById("pwStatus");
   const token       = sessionStorage.getItem("tv_token") || "";
-  if (!newPassword || newPassword.length < 4) {
-    status.textContent = "Password must be at least 4 characters.";
+  if (!newPassword || newPassword.length < 10) {
+    status.textContent = "Use at least 10 characters.";
     status.style.color = "#b71c1c"; return;
   }
   try {

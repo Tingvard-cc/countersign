@@ -168,6 +168,7 @@ function envStatus(network) {
 async function save(body) {
   const s = body.settings || {};
   const v = validate(s);                                       // throws on the first problem
+  if (String(s.defaultPassword || "").length < 10) throw new Error("defaultPassword (the starting password) must be at least 10 characters.");
   const d = await detect({ network: v.network, koiosUrl: s.koiosUrl, cold: v.coldHex, script: v.credential.script || undefined,
                            hotNftAddress: v.credential.hotNftAddress, hotNftUnit: v.credential.hotNftUnit });
   if (!d.found) throw new Error(d.note);

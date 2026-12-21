@@ -226,7 +226,7 @@ $("saveBtn").onclick = async () => {
     network, ...(network === "devnet" ? { koiosUrl: $("koiosUrl").value.trim() } : {}),
     people, defaultPassword: $("password").value, credential };
   const msg = $("saveMsg");
-  if (!settings.defaultPassword) { msg.innerHTML = '<div class="box bad">Choose a starting password.</div>'; return; }
+  if ((settings.defaultPassword || "").length < 10) { msg.innerHTML = '<div class="box bad">Choose a starting password of at least 10 characters.</div>'; return; }
   const signers = new Set(people.map(p => p.keyHash).filter(Boolean));
   if (d.threshold && signers.size < d.threshold) {
     msg.innerHTML = `<div class="box bad">Link at least ${d.threshold} signing key${d.threshold > 1 ? "s" : ""} to people: a vote needs ${d.threshold} signature${d.threshold > 1 ? "s" : ""}.</div>`; return;

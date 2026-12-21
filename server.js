@@ -111,6 +111,23 @@ function setMemberPassword(id, pw) {
   cfg.passwords[id] = pw === null ? undefined : hashPassword(pw);   // undefined is left out when saved
   saveConfig(cfg);
 }
+// Password guessing: 5 failed logins for one name within 15 minutes block that name for the rest of the
+// 15 minutes; more than 30 failures a minute across all names pause every login for a minute. Each failure
+// also waits a second before answering.
+const MIN_PASSWORD = 10;
+const loginFails = new Map();
+let recentFails = [];
+function loginBlocked(id) {
+  const now = Date.now();
+  recentFails = recentFails.filter(t => now - t < 60e3);
+  if (recentFails.length >= 30) return "Too many failed logins on this server just now. Wait a minute and try again.";
+  const f = (loginFails.get(id) || []).filter(t => now - t < 15 * 60e3);
+  loginFails.set(id, f);
+  if (f.length >= 5) return `Too many failed attempts for this name. Try again in ${Math.ceil((f[0] + 15 * 60e3 - now) / 60e3)} minutes, or ask an administrator to reset your password.`;
+  return null;
+}
+function loginFailed(id) { const now = Date.now(); loginFails.set(id, [...(loginFails.get(id) || []), now]); recentFails.push(now); }
+
 // An archive entry's name: letters, digits, "-", "_" and "." only, and never "." or "..".
 const safeSlug = s => { s = String(s || ""); return /^[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(s) && !/^\.+$/.test(s) ? s : null; };
 
@@ -603,9 +620,14 @@ http.createServer(async (req, res) => {
     try {
       const { userId, password } = JSON.parse(await readBody(req));
       const member = MEMBERS.find(m => m.id === userId);
+      const blocked = loginBlocked(String(userId));
+      if (blocked) { json(res, 429, { ok: false, error: blocked }); return; }
       if (!member || !checkMemberPassword(userId, password)) {
-        json(res, 401, { ok: false, error: "Incorrect password" }); return;
+        loginFailed(String(userId));
+        await new Promise(r => setTimeout(r, 1000));
+        json(res, 401, { ok: false, error: "Incorrect password." }); return;
       }
+      loginFails.delete(String(userId));
       const token = crypto.randomBytes(32).toString("hex");
       sessions.set(token, { id: member.id, name: member.name, admin: member.admin });
       json(res, 200, { ok: true, token, user: { id: member.id, name: member.name, admin: member.admin } });
@@ -627,7 +649,8 @@ http.createServer(async (req, res) => {
       const { token, newPassword } = JSON.parse(await readBody(req));
       const session = getSession(token);
       if (!session) { json(res, 401, { error: "Not authenticated" }); return; }
-      if (!newPassword || newPassword.length < 4) { json(res, 400, { error: "Password too short" }); return; }
+      if (!newPassword || String(newPassword).length < MIN_PASSWORD) { json(res, 400, { error: `Use at least ${MIN_PASSWORD} characters.` }); return; }
+      if (newPassword === SETTINGS.defaultPassword) { json(res, 400, { error: "Choose a password other than the starting password." }); return; }
       setMemberPassword(session.id, newPassword);
       json(res, 200, { ok: true });
     } catch (e) { json(res, 500, { error: e.message }); }
@@ -643,6 +666,7 @@ http.createServer(async (req, res) => {
       if (!session.admin) { json(res, 403, { error: "Admin only" }); return; }
       if (!MEMBERS.find(m => m.id === targetUserId)) { json(res, 400, { error: "Unknown user" }); return; }
       setMemberPassword(targetUserId, null);       // back to the starting password
+      loginFails.delete(String(targetUserId));     // and the person can log in at once
       json(res, 200, { ok: true });
     } catch (e) { json(res, 500, { error: e.message }); }
     return;

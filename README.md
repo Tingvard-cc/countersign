@@ -29,7 +29,8 @@ Other Plutus scripts are not supported yet.
 - **No signing key ever enters Countersign.** Signers download `body.json`, sign it on their own offline machine and upload the `.witness` file. The tool checks that each signature is valid for the current transaction and comes from an expected key.
 - **The tool can't vote on its own.** Its fee wallet only pays fees; a vote still needs the signatures your hot credential requires.
 - **Secrets are set in the server's environment:** IPFS keys, the fee wallet key and the Discord webhook. They are never shown on a page or written to `settings.json`. (If you don't set `FEE_SKEY`, the tool creates the fee wallet's key in its data folder instead.)
-- **Passwords are stored hashed** (scrypt). Only the starting password is kept as written, in `settings.json`; everyone should change it at their first login.
+- **Passwords are stored hashed** (scrypt) and need at least 10 characters. Only the starting password is kept as written, in `settings.json`; everyone changes it at their first login.
+- **Password guessing is slowed down:** after 5 wrong passwords for one name within 15 minutes, that name is locked for the rest of the 15 minutes (an administrator's password reset lifts it), and every failed attempt waits a second.
 - Nothing is published or submitted without a person clicking for it.
 
 ### Why this is safe
