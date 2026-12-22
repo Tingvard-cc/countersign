@@ -30,6 +30,8 @@ function open(dir) {
    */
   async function firstPasswords(people, fresh) {
     if (fresh) change(c => { delete c.passwords; delete c.temporary; delete c.devices; delete c.owners; });
+    // The first start of a version that knows names: passwords left behind by people who were removed earlier must not wait for the next holder of their id.
+    if (!load().owners) change(c => { for (const k of ["passwords", "temporary", "devices"]) for (const id of Object.keys(c[k] || {})) if (!people.some(p => p.id === id)) delete c[k][id]; });
     const now = load(), owners = now.owners || {}, other = people.filter(p => owners[p.id] !== undefined && owners[p.id] !== p.name);
     if (other.length || people.some(p => owners[p.id] !== p.name)) change(c => {
       for (const p of other) for (const k of ["passwords", "temporary", "devices"]) if (c[k]) delete c[k][p.id];
@@ -102,4 +104,13 @@ function accounts(dir, people) {
     async reset(id) { const pw = oneTime(); await store.set(id, pw, true); store.change(c => { if (c.devices) delete c.devices[id]; }); drop(id); for (const k of fails.keys()) if (k.endsWith(" " + id)) fails.delete(k); return pw; },
   };
 }
-module.exports = { accounts, open, oneTime, MIN_PASSWORD };
+/** Internal votes carry the voter's name, because an id can get another person. Gives a name to those saved without one. */
+function nameVotes(dir, nameOf) {
+  let files = []; try { files = require("node:fs").readdirSync(dir).filter(f => f.endsWith(".json")); } catch { /* no votes yet */ }
+  for (const f of files) {
+    let v; try { v = readJsonFile(path.join(dir, f)); } catch { continue; }       // damaged: said when the draft is opened
+    let n = 0; for (const [id, x] of Object.entries(v || {})) if (x && typeof x === "object" && x.name === undefined) { x.name = nameOf(id); n++; }
+    if (n) writeFile(path.join(dir, f), JSON.stringify(v, null, 2));
+  }
+}
+module.exports = { nameVotes, accounts, open, oneTime, MIN_PASSWORD };

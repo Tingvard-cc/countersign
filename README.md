@@ -113,7 +113,7 @@ The token stops anyone else who finds a freshly deployed server from configuring
 4. The page shows which secrets the server has. **Save** checks everything against the chain again, writes `settings.json` and starts the tool.
 5. **One-time passwords.** The page shows one for each person, once. Give each person theirs privately. If one is lost, an administrator can make a new one. If the only administrator loses theirs, stop the tool, remove that person's line under `passwords` in `config.json` in the data folder, and start it again. The log then shows a new one.
 
-To change settings later, edit `settings.json` and restart, or delete it to run the setup again. After a new setup everyone gets a new one-time password, and earlier logins stop working. The same happens to one person if the name behind their `id` changes. Give a new person a new `id`. A person added this way gets a one-time password in the server log. `settings.example.json` shows the format for a credential-manager member, and `examples/` has one for a single-key and a native-script member.
+To change settings later, edit `settings.json` and restart, or delete it to run the setup again. After a new setup everyone gets a new one-time password, and earlier logins stop working. The same happens to one person if the name behind their `id` changes. Internal votes on open drafts then have to be cast again. Give a new person a new `id`. The setup page can also give a name with letters such as å or ø another `id` than before, so check `SIGNERS` if you use it. A person added this way gets a one-time password in the server log. `settings.example.json` shows the format for a credential-manager member, and `examples/` has one for a single-key and a native-script member.
 
 ## Using it
 

@@ -64,19 +64,25 @@
     } catch (e) { if (/^Don't sign/.test(e.message)) throw e; no("unreadable"); }
     return r;
   }
+  const CONTEXT = "067161c367c84d27fc158583fdb009e026e84ece3333a602418fd514c975edf4";      // the technical block that Countersign puts in every rationale (rationale.js)
   /** bytes: a rationale file. Finds the vote it belongs to, by fingerprint. Returns { vote, hash, tally, conclusion, title }. */
   function matchRationale(r, bytes) {
     const hash = hex(blake2b(bytes, 32)), vote = r.votes.find(v => v.hash === hash); if (!vote) return { vote: null, hash };
     // Read strictly: if a field is there twice, this page would show one text while others read the other.
-    let j = null, wrong = ""; try { j = C.readFile(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); } catch (e) { wrong = /^Don't use/.test(e.message) ? "It is written in a way that other programs can read differently." : ""; }
+    // Letters in the texts may be written as escapes, which all programs read the same way. Field names may not.
+    const plain = t => { try { JSON.parse(t); } catch { return t; } return t.replace(/"(?:[^"\\]|\\.)*"(?=(\s*:)?)/g, (x, name) => name ? x : JSON.stringify(JSON.parse(x))); };
+    let j = null, wrong = ""; try { j = C.readFile(plain(new TextDecoder("utf-8", { fatal: true }).decode(bytes))); } catch (e) { wrong = /^Don't use/.test(e.message) ? "It is written in a way that other programs can read differently." : ""; }
     const b = j && j.body && typeof j.body === "object" && !Array.isArray(j.body) ? j.body : null;
     if (!b) return { vote, hash, unreadable: wrong || "It can't be read as a rationale." };
-    const text = v => typeof v === "string" ? v : JSON.stringify(v, null, 2), LONG = ["summary", "rationaleStatement", "precedentDiscussion", "counterargumentDiscussion", "conclusion"];
+    // Characters that can't be seen, or that turn the text around, are written out. (Not those that emoji and some languages need.)
+    const seen = s => s.replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Co}\p{Cn}\u2800]/gu, c => /[\u00ad\u200c\u200d\ufe0f]/.test(c) ? c : `[hidden character U+${c.codePointAt(0).toString(16).toUpperCase()}]`);
+    const text = v => seen(typeof v === "string" ? v : JSON.stringify(v, null, 2)), LONG = ["summary", "rationaleStatement", "precedentDiscussion", "counterargumentDiscussion", "conclusion"];
     const plainTally = t => t && typeof t === "object" && Object.keys(t).every(k => TALLY.includes(k) && Number.isInteger(t[k]));
     // Everything in the file is shown: the known texts first, then whatever else it holds.
     const parts = [...LONG.filter(k => k in b), ...Object.keys(b).filter(k => !LONG.includes(k) && k !== "govActionId" && !(k === "internalVote" && plainTally(b[k])))].map(k => ({ name: k, known: LONG.includes(k) || k === "references", text: text(b[k]) }));
-    if (Array.isArray(j.authors) ? j.authors.length : j.authors) parts.push({ name: "authors", known: true, text: text(Array.isArray(j.authors) && j.authors.every(a => a && Object.keys(a).join() === "name") ? j.authors.map(a => a.name).join(", ") : j.authors) });
-    for (const k of Object.keys(j)) if (!["@context", "hashAlgorithm", "body", "authors"].includes(k)) parts.push({ name: k, known: false, text: text(j[k]) });
+    if (Array.isArray(j.authors) ? j.authors.length : j.authors) parts.push({ name: "authors", known: true, text: text(Array.isArray(j.authors) && j.authors.every(a => a && Object.keys(a).join() === "name" && typeof a.name === "string") ? j.authors.map(a => a.name).join(", ") : j.authors) });
+    const usual = { "@context": x => hex(blake2b(new TextEncoder().encode(JSON.stringify(x)), 32)) === CONTEXT, hashAlgorithm: x => x === "blake2b-256", body: () => true, authors: () => true };
+    for (const k of Object.keys(j)) if (!(Object.hasOwn(usual, k) && usual[k](j[k]))) parts.push({ name: k, known: false, text: text(j[k]) });
     return { parts, vote, hash, sameAction: b.govActionId === vote.action, tally: b.internalVote && typeof b.internalVote === "object" ? b.internalVote : null, summary: String(b.summary || ""), conclusion: String(b.conclusion || "") };
   }
   return { read, explain, matchRationale };

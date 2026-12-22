@@ -15,14 +15,21 @@ async function twice() {
   try {
     // Names outside a–z get ids of their own, the same every time
     const used = new Set(), l = ["Иван", "Пётр", "Анна", "Åsa", "Alex"].map(n => slug(n, used)); assert.equal(new Set(l.map(x => x.replace(/-\d+$/, ""))).size, 5); assert.equal(l[4], "alex"); assert.equal(slug("Пётр", new Set()), l[1]);
-    start(); let r = await setup(["Иван", "Пётр"], ["person", "person-2"]); assert.equal(r.status, 200, JSON.stringify(r.j)); await ready();      // ids as earlier versions made them
+    // Two windows save at once: one is refused, and the passwords of the other work
+    start(); const two = await Promise.all([1, 2].map(() => setup(["Иван", "Пётр"], ["person", "person-2"]))); assert.deepEqual(two.map(x => x.status).sort(), [200, 400]); let r = two.find(x => x.status === 200); await ready();      // ids as earlier versions made them
     const one = await post("/api/auth", { userId: "person", password: r.j.passwords[0].password }); assert.equal((await post("/api/auth/password", { newPassword: "ivans-own-password" }, { "X-Token": one.j.token })).status, 200);
     await stop(); fs.unlinkSync(path.join(dir, "settings.json")); start(); r = await setup(["Пётр"], ["person"]); assert.equal(r.j.passwords.length, 1, "everyone gets a new password"); await ready();
     assert.equal((await post("/api/auth", { userId: "person", password: "ivans-own-password", device: one.j.device })).status, 401); assert.equal((await post("/api/auth", { userId: "person", password: r.j.passwords[0].password })).j.user.name, "Пётр");
+    // Votes: Иван's don't become Пётр's
+    const V = path.join(dir, "votes"); fs.mkdirSync(V, { recursive: true }); const { nameVotes } = require("../accounts"), vf = path.join(V, "a.json"); fs.writeFileSync(vf, JSON.stringify({ person: { vote: "yes" }, other: { vote: "no", name: "X" } })); nameVotes(V, () => "Иван");
+    assert.deepEqual(JSON.parse(fs.readFileSync(vf)), { person: { vote: "yes", name: "Иван" }, other: { vote: "no", name: "X" } });
     // The same when settings.json is edited by hand
     await stop(); const f = path.join(dir, "settings.json"), s = JSON.parse(fs.readFileSync(f)); s.people[0].name = "Анна"; fs.writeFileSync(f, JSON.stringify(s)); log = ""; start(); await ready();
     assert.equal((await post("/api/auth", { userId: "person", password: r.j.passwords[0].password })).status, 401); assert.match(log, /Анна: \S+/);
     await stop(); log = ""; start(); await ready(); assert(!/Анна: \S+/.test(log), "and only once");
+    // Upgrading: whoever has a password keeps it, and one left behind by a removed person doesn't open the account of the next holder of the id
+    await stop(); const cf = path.join(dir, "config.json"), c = JSON.parse(fs.readFileSync(cf)); delete c.owners; c.passwords.robin = c.passwords.person; fs.writeFileSync(cf, JSON.stringify(c)); log = ""; start(); await ready(); assert(!/Анна: \S+/.test(log));
+    await stop(); const s2 = JSON.parse(fs.readFileSync(f)); s2.people.push({ id: "robin", name: "Roberta" }); fs.writeFileSync(f, JSON.stringify(s2)); log = ""; start(); await ready(); assert.match(log, /Roberta: \S+/);
   } finally { if (child) child.kill(); chain.close(); chain.closeAllConnections(); await wait(200); fs.rmSync(dir, { recursive: true, force: true }); }
 }
 twice().then(() => { console.log("setup checks passed"); process.exit(0); }, e => { console.error(e); process.exit(1); });

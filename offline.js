@@ -87,7 +87,7 @@
     if (ib === undefined) throw new Error("bad CBOR");
     if (ai < 24) n = BigInt(ai);
     else if (ai <= 27) { const size = 1 << (ai - 24); if (pos + size > buf.length) throw new Error("bad CBOR"); n = 0n; for (let i = 0; i < size; i++) n = (n << 8n) | BigInt(buf[pos++]); }
-    else if (ai !== 31) throw new Error("bad CBOR");
+    else if (ai !== 31 || major < 2 || major === 6) throw new Error("bad CBOR");
     const more = () => { if (pos >= buf.length) throw new Error("bad CBOR"); return buf[pos] !== 0xff; };
     const item = () => { const r = dec(buf, pos); pos = r.end; return r; };
     let value;

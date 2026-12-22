@@ -95,7 +95,7 @@ const loadVotes = name => readJsonFile(votesPath(name)) || {};
 /** The votes that count: those cast on exactly this text. The others are listed as stale until they are cast again. */
 function votesNow(name, draft = readDraft(name)) {
   const all = loadVotes(name), votes = {}, stale = [], by = {};
-  for (const m of MEMBERS) if (Object.hasOwn(all, m.id)) { if (all[m.id] && all[m.id].content === draft.content) { votes[m.id] = all[m.id].vote; by[m.id] = all[m.id].by; } else stale.push(m.id); }
+  for (const m of MEMBERS) if (Object.hasOwn(all, m.id)) { if (all[m.id] && all[m.id].content === draft.content && all[m.id].name === m.name) { votes[m.id] = all[m.id].vote; by[m.id] = all[m.id].by; } else stale.push(m.id); }
   return { votes, stale, by, content: draft.content };
 }
 /** The exact text to publish, from the saved draft and the votes that count. */
@@ -390,7 +390,7 @@ async function discord(content, file) {
     const r = await fetch(hook, { ...init, signal: AbortSignal.timeout(20000) });
     if (!r.ok) { const m = `Discord answered HTTP ${r.status} ${(await r.text()).slice(0, 200)}`; console.log("  " + m); return m; }
     return null;
-  } catch (e) { console.log(`  Discord: ${e.message}`); return `Could not reach Discord: ${e.message}`; }
+  } catch (e) { const m = `Could not reach Discord (${e.name === "TimeoutError" ? "no answer" : "check the address in DISCORD_WEBHOOK"}).`; console.log("  " + m); return m; }      // the error itself can hold the secret address
 }
 const voteList = v => v.labels.map(l => `• ${l.vote}: \`${l.govActionId}\`\n  rationale ${l.url || ""} · fingerprint \`${l.hash || ""}\``).join("\n");
 const envelope = v => ({ type: "Tx ConwayEra", description: "Ledger Cddl Format", cborHex: v.tx.txCbor });
@@ -624,8 +624,8 @@ const server = serve(async (req, res, url) => {
     if (!["yes", "no", "abstain", "against", null].includes(vote)) no(400, "Invalid vote value");
     if (content !== readDraft(name).content) no(409, "The saved text has changed since you opened it. Open it again, read it, and then vote.");
     const votes = loadVotes(name), has = votes[target];
-    if (target !== me.id && has && has.content === content && has.by === target) no(409, `${memberName(target)} has voted already. Only they can change it.`);
-    if (vote === null) delete votes[target]; else votes[target] = { vote, content, by: me.id, at: new Date().toISOString() };
+    if (target !== me.id && has && has.content === content && has.by === target && has.name === memberName(target)) no(409, `${memberName(target)} has voted already. Only they can change it.`);
+    if (vote === null) delete votes[target]; else votes[target] = { vote, content, name: (MEMBERS.find(m => m.id === target) || {}).name, by: me.id, at: new Date().toISOString() };
     writeFile(votesPath(name), JSON.stringify(votes, null, 2));
     json(res, 200, { ok: true, ...votesNow(name) });
     return;
@@ -918,6 +918,7 @@ async function casting(req, res, me, op) {
       ws.push(wallet().witness(v.tx.txId));
       const signed = assemble(v.tx.txCbor, ws);
       if (SETTINGS.credential.type === "credential-manager") await evaluate(signed);   // the Plutus scripts must still pass with everything in place
+      checkCurrent(v);                                                    // the rationale may have been taken back while the chain was asked
       // Remember it before sending: from here on it may reach the chain whatever answer comes back.
       const first = !(v.attempts || []).length;
       v.attempts = [...(v.attempts || []), { txId: v.tx.txId, at: new Date().toISOString(), by: me.id }]; saveVote(v);
@@ -941,6 +942,7 @@ async function casting(req, res, me, op) {
 
 (async () => {
   if (SETTINGS.testPassword) { const known = users.store.load().passwords || {}; for (const m of MEMBERS) if (!known[m.id]) await users.store.set(m.id, SETTINGS.testPassword, false); }
+  require("./accounts").nameVotes(VOTES_DIR, id => (MEMBERS.find(m => m.id === id) || {}).name || "");
   const first = await users.store.firstPasswords(MEMBERS);
   server.listen(PORT, HOST, () => {
     console.log(`\n  ✅  Countersign running → http://${shownHost}:${PORT}\n\n  Ctrl+C to stop.\n`);

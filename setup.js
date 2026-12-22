@@ -169,6 +169,7 @@ function envStatus(network) {
   };
 }
 
+let saving = false;                                              // two saves at once would give everyone two different passwords
 // Build, check and save settings.json. The chain is asked again so what is saved matches it.
 async function save(body) {
   const s = body.settings || {};
@@ -181,13 +182,17 @@ async function save(body) {
   if (d.type === "native-script" && ns.hash(v.credential.script) !== d.hotHex) throw new Error("The native script does not match the hot credential.");
   if (d.type === "native-script" && d.threshold === null) throw new Error("No set of signers can satisfy the native script now (check its time locks).");
   const file = savePath();
+  if (saving) throw new Error("The setup is being saved in another window.");
   if (fs.existsSync(file)) throw new Error(`${file} already exists; delete it first to run the setup again.`);
+  saving = true; try {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const data = process.env.DATA_DIR || path.join(__dirname, "data"); fs.mkdirSync(data, { recursive: true });
   // Nobody keeps a login from an earlier setup: an id can belong to someone else now. This comes first, so no old login can be left behind.
   const first = await accounts.open(data).firstPasswords(v.testPassword ? [] : v.people, true);
+  accounts.nameVotes(path.join(data, "votes"), () => "");             // nor do internal votes pass to someone else
   writeFile(file, JSON.stringify(s, null, 2) + "\n");
   return { file, passwords: v.testPassword ? [] : first };
+  } finally { saving = false; }
 }
 
 function start(port, onSaved) {

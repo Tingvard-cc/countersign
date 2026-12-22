@@ -108,6 +108,8 @@ const chainServer = http.createServer(async (q, r) => {
     const v1 = await ok("alex", "GET /api/votes?file=first.md"); assert.deepEqual([v1.votes, v1.stale], [{}, ["alex", "sam"]]); assert.equal((await ok("alex", "GET /api/status?file=first.md")).status, "review");
     assert.match((await ok("alex", "POST /api/save-json", { file: "first.md", content: edited.id })).warning, /No majority/);
     s = await save(draft); assert.deepEqual((await ok("alex", "GET /api/votes?file=first.md")).votes, { alex: "yes", sam: "yes" });
+    const vf = path.join(dir, "votes", "first.json"), vt = fs.readFileSync(vf, "utf8"); fs.writeFileSync(vf, vt.replace('"name": "Alex"', '"name": "Someone who left"'));      // the id has another person now
+    const v2 = await ok("alex", "GET /api/votes?file=first.md"); assert.deepEqual([v2.votes, v2.stale], [{ sam: "yes" }, ["alex"]]); fs.writeFileSync(vf, vt);
 
     // ── The document is made on the server, and uploaded only while it is still right ──
     const upload = async () => (await call("alex", "POST /api/upload-all", {})).j.toString();
