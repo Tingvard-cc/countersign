@@ -22,6 +22,7 @@ const chainServer = http.createServer(async (q, r) => {
   if (p === "/proposal_list") return J([A, B].map(id => ({ proposal_id: id })));
   if (p === "/address_utxos") return J([{ tx_hash: chain.wallet || "aa".repeat(32), tx_index: 0, value: "20000000", asset_list: [] }]);
   if (p === "/address_info") return J([{ balance: "20000000" }]);
+  if (p === "/utxo_info" && chain.asked) { const f = chain.asked; chain.asked = null; f(); }
   if (p === "/utxo_info") return J(JSON.parse(b)._utxo_refs.map(x => ({ tx_hash: x.split("#")[0], tx_index: +x.split("#")[1], is_spent: chain.spent.includes(x) })));
   if (p === "/tx_status" && chain.silent) { r.writeHead(429); return r.end("busy"); }
   if (p === "/tx_status") return J(JSON.parse(b)._tx_hashes.map(h => ({ tx_hash: h, num_confirmations: chain.onchain.includes(h) ? chain.deep : null })));
@@ -52,7 +53,7 @@ const chainServer = http.createServer(async (q, r) => {
   fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ member: { name: "Example Committee", coldCredentialHex: COLD }, network: "devnet", koiosUrl: chainUrl + "/api/v1", people, credential: { type: "native-script", script } }));
   let log = "", child;
   const start = async () => {
-    log = ""; child = spawn(process.execPath, [path.join(__dirname, "..", "server.js")], { env: { PATH: process.env.PATH, SYSTEMROOT: process.env.SYSTEMROOT, DATA_DIR: dir, PORT: String(port) } });
+    log = ""; child = spawn(process.execPath, [path.join(__dirname, "..", "server.js")], { env: { PATH: process.env.PATH, SYSTEMROOT: process.env.SYSTEMROOT, DATA_DIR: dir, PORT: String(port), DISCORD_WEBHOOK: "not-an-address/HOOKSECRET" } });
     child.stdout.on("data", d => log += d); child.stderr.on("data", d => log += d);
     for (let i = 0; i < 100 && !/running/.test(log); i++) await wait(100); assert.match(log, /running/, log); await wait(100);
   };
@@ -109,7 +110,12 @@ const chainServer = http.createServer(async (q, r) => {
     assert.match((await ok("alex", "POST /api/save-json", { file: "first.md", content: edited.id })).warning, /No majority/);
     s = await save(draft); assert.deepEqual((await ok("alex", "GET /api/votes?file=first.md")).votes, { alex: "yes", sam: "yes" });
     const vf = path.join(dir, "votes", "first.json"), vt = fs.readFileSync(vf, "utf8"); fs.writeFileSync(vf, vt.replace('"name": "Alex"', '"name": "Someone who left"'));      // the id has another person now
-    const v2 = await ok("alex", "GET /api/votes?file=first.md"); assert.deepEqual([v2.votes, v2.stale], [{ sam: "yes" }, ["alex"]]); fs.writeFileSync(vf, vt);
+    const v2 = await ok("alex", "GET /api/votes?file=first.md"); assert.deepEqual([v2.votes, v2.stale], [{ sam: "yes" }, ["alex"]]);
+    fs.writeFileSync(vf, vt.replace('"name": "Sam"', '"name": "Someone who left"')); await ok("alex", "POST /api/vote", { file: "first.md", vote: "yes", content: s.id, targetUserId: "sam" });      // what a former holder of the id voted isn't protected
+    // Votes saved before they carried names get one at the first start, and still count
+    fs.writeFileSync(vf, vt.replace(/ *"name": "[^"]*",\n/g, "")); assert(!/"name"/.test(fs.readFileSync(vf, "utf8"))); const gone = new Promise(r => child.on("exit", r)); child.kill(); await gone; await start();
+    for (const [id, password] of [["alex", "my-own-password-alex"], ["sam", "another-password-sam"], ["robin", "my-own-password-robin"]]) tokens[id] = (await ok("x", "POST /api/auth", { userId: id, password })).token;
+    assert.deepEqual((await ok("alex", "GET /api/votes?file=first.md")).votes, { alex: "yes", sam: "yes" }); fs.writeFileSync(vf, vt);
 
     // ── The document is made on the server, and uploaded only while it is still right ──
     const upload = async () => (await call("alex", "POST /api/upload-all", {})).j.toString();
@@ -160,6 +166,8 @@ const chainServer = http.createServer(async (q, r) => {
     assert.equal((await ok("robin", "POST /api/vote/witness", { name: "c", text: sign(2, v.tx.txId) })).ready, true);
 
     // ── Sent is not cast: only the chain decides ──
+    const kept0 = path.join(dir, "archive", "rationale-" + A), aside = path.join(dir, "aside"); chain.asked = () => fs.renameSync(kept0, aside);      // taken back while the chain is asked
+    await refused(409, /taken back/, "sam", "POST /api/vote/submit", {}); assert.equal(chain.submits.length, 0, "nothing was sent"); fs.renameSync(aside, kept0);
     chain.answer = "accepted-but-dropped"; await refused(400, /unexpected answer/, "sam", "POST /api/vote/submit", {}); assert.equal((await st()).submitted, null);
     chain.answer = "id"; v = await ok("sam", "POST /api/vote/submit", {}); assert.equal(v.submitted, null); assert.equal(v.sent.txId, v.tx.txId);
     await refused(409, /already being signed/, "alex", "POST /api/vote/start", {}); await refused(409, /already sent/, "sam", "POST /api/vote/unclaim", {});
@@ -192,7 +200,7 @@ const chainServer = http.createServer(async (q, r) => {
     await refused(429, /Too many/, "x", "POST /api/auth", { userId: "sam", password: fresh }); await ok("x", "POST /api/auth", { userId: "sam", password: fresh, device: mark });
     await refused(429, /Too many/, "x", "POST /api/auth", { userId: "robin", password: "my-own-password-robin", device: mark });
     fs.writeFileSync(path.join(dir, "config.json"), "{ damaged"); await refused(500, /damaged/, "x", "POST /api/auth", { userId: "sam", password: fresh, device: mark });
-    assert(!/Request failed/.test(log), log);
+    assert(!/Request failed/.test(log), log); assert.match(log, /check the address in DISCORD_WEBHOOK/); assert(!/HOOKSECRET/.test(log), "the secret address isn't logged");
     console.log("server checks passed");
   } finally { child.kill(); chainServer.close(); chainServer.closeAllConnections(); await wait(200); fs.rmSync(dir, { recursive: true, force: true }); }
 })().catch(e => { console.error(e); process.exitCode = 1; });

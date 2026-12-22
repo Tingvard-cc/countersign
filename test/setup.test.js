@@ -18,7 +18,8 @@ async function twice() {
     // Two windows save at once: one is refused, and the passwords of the other work
     start(); const two = await Promise.all([1, 2].map(() => setup(["Иван", "Пётр"], ["person", "person-2"]))); assert.deepEqual(two.map(x => x.status).sort(), [200, 400]); let r = two.find(x => x.status === 200); await ready();      // ids as earlier versions made them
     const one = await post("/api/auth", { userId: "person", password: r.j.passwords[0].password }); assert.equal((await post("/api/auth/password", { newPassword: "ivans-own-password" }, { "X-Token": one.j.token })).status, 200);
-    await stop(); fs.unlinkSync(path.join(dir, "settings.json")); start(); r = await setup(["Пётр"], ["person"]); assert.equal(r.j.passwords.length, 1, "everyone gets a new password"); await ready();
+    const early = path.join(dir, "votes", "early.json"); fs.mkdirSync(path.dirname(early), { recursive: true });
+    await stop(); fs.writeFileSync(early, JSON.stringify({ person: { vote: "yes" } })); fs.unlinkSync(path.join(dir, "settings.json")); start(); r = await setup(["Пётр"], ["person"]); assert.equal(JSON.parse(fs.readFileSync(early)).person.name, "", "votes without a name belong to nobody after a new setup"); assert.equal(r.j.passwords.length, 1, "everyone gets a new password"); await ready();
     assert.equal((await post("/api/auth", { userId: "person", password: "ivans-own-password", device: one.j.device })).status, 401); assert.equal((await post("/api/auth", { userId: "person", password: r.j.passwords[0].password })).j.user.name, "Пётр");
     // Votes: Иван's don't become Пётр's
     const V = path.join(dir, "votes"); fs.mkdirSync(V, { recursive: true }); const { nameVotes } = require("../accounts"), vf = path.join(V, "a.json"); fs.writeFileSync(vf, JSON.stringify({ person: { vote: "yes" }, other: { vote: "no", name: "X" } })); nameVotes(V, () => "Иван");

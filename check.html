@@ -75,7 +75,7 @@
     if (!m.sameAction) return box("bad", "This is the file behind the vote, but it is about another governance action. <b>Don't sign.</b>");
     const n = k => Number.isInteger(m.tally && m.tally[k]) ? m.tally[k] : "?";
     return box("ok", `This is exactly the rationale behind the vote <b>${esc(m.vote.vote)}</b>.`) + `<p class="sub">Internal vote: ${Object.keys(NAMES).map(k => `${NAMES[k]} ${n(k)}`).join(" · ")}</p>
-      <p>This is everything in the file. Read all of it:</p>` + m.parts.map(p => `<div style="border-top:1px solid #e3e6ea;padding-top:8px;margin-top:8px;"><b>${esc(PARTS[p.name] || p.name)}</b>${p.known ? "" : box("bad", "Rationales don't normally have this part. Ask why it is there.")}<div style="white-space:pre-wrap;overflow-wrap:anywhere;"><bdi>${esc(p.text)}</bdi></div></div>`).join("");
+      <p>This is everything in the file. Read all of it:</p>` + m.parts.map(p => `<div style="border-top:1px solid #e3e6ea;padding-top:8px;margin-top:8px;"><b><bdi>${esc(Object.hasOwn(PARTS, p.name) ? PARTS[p.name] : p.name)}</bdi></b>${p.known ? "" : p.name === "@context" ? box("warn", "This technical block says what the fields mean. It isn't the one that Countersign writes. That is normal for a file made with another tool.") : box("bad", "Rationales don't normally have this part. Ask why it is there.")}<div style="white-space:pre-wrap;overflow-wrap:anywhere;"><bdi>${esc(p.text)}</bdi></div></div>`).join("");
   }
   let shown = null;
   $("file").onchange = async e => {
@@ -88,7 +88,8 @@
   };
   $("rationale").onchange = async e => {
     const f = e.target.files[0], r = shown; $("rationaleMsg").innerHTML = ""; if (!f || !r) return;
-    const bytes = new Uint8Array(await f.arrayBuffer()); if (r === shown && f === $("rationale").files[0]) $("rationaleMsg").innerHTML = rationaleHtml(VoteView.matchRationale(r, bytes));      // not an earlier, slower file
+    let html; try { html = rationaleHtml(VoteView.matchRationale(r, new Uint8Array(await f.arrayBuffer()))); } catch { html = box("bad", "This file can't be shown. <b>Don't sign.</b>"); }
+    if (r === shown && f === $("rationale").files[0]) $("rationaleMsg").innerHTML = html;      // not an earlier, slower file
   };
 })();
 </script>

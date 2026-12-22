@@ -221,7 +221,7 @@ By default only the server itself can open the tool. For the team to reach it:
 
 ## Upgrading an earlier version
 
-Follow "Upgrading from an earlier version?" in the README before you update. Finish or cancel a vote that is being signed first, and tell the user that internal votes on open drafts have to be given again. `npm test` checks the new copy. It needs no keys and no network.
+Follow "Upgrading from an earlier version?" in the README before you update. Finish or cancel a vote that is being signed first, and tell the user that internal votes on open drafts have to be given again if the old version came without `check.html`. `npm test` checks the new copy. It needs no keys and no network.
 
 ## Try it without a real seat
 

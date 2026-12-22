@@ -1,7 +1,7 @@
 // The offline page's reading of body.json: honest votes are shown, and files made to mislead a signer are refused.
 //   node test/voteview.test.js
 "use strict";
-const assert = require("node:assert"), cr = require("node:crypto");
+const assert = require("node:assert"), cr = require("node:crypto"), fs = require("node:fs"), path = require("node:path"), vm = require("node:vm");
 const V = require("../voteview"), C = require("../offline");
 const { Raw, CMap, Tag, Indef, enc, hex, unhex, concat, set } = C;
 const rnd = n => new Uint8Array(cr.randomBytes(n)), wallet = main => concat([Uint8Array.of(main ? 0x61 : 0x60), rnd(28)]), ascii = s => new TextEncoder().encode(s);
@@ -50,5 +50,10 @@ for (const x of [{ authors: [{ name: { x: "HIDDEN" } }] }]) assert(match(JSON.st
 assert.match(match(JSON.stringify({ ...doc, body: { ...doc.body, summary: "a\u202eb\u{e0041}é" } })).parts[0].text, /^a\[hidden character U\+202E\]b\[hidden character U\+E0041\]é$/u);
 assert.equal(match(JSON.stringify({ ...doc, body: { ...doc.body, summary: "Åse: \"é\"" } }).replace(/[^\x00-\x7f]/g, c => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"))).parts[0].text, 'Åse: "é"');
 assert(match(JSON.stringify(doc).replace('"summary"', '"s\\u0075mmary"')).unreadable);
+for (const b of ["1f", "3f", "df00"]) assert.throws(() => C.dec(unhex(b)), /bad CBOR/);
+// The page itself: it shows every part and every warning
+const pageFile = fs.readFileSync(path.join(__dirname, "..", "check.html"), "utf8"), page = vm.runInNewContext(/const esc = [^\n]*/.exec(pageFile)[0] + /const box = [^\n]*/.exec(pageFile)[0] + "const NAMES = {};" + /const PARTS = [\s\S]*?\n  }\n/.exec(pageFile)[0] + "; rationaleHtml");
+const shows = x => page({ ...match(typeof x === "string" ? x : JSON.stringify({ ...doc, ...x })), sameAction: true });
+for (const [x, want] of [[{ constructor: "HIDDEN" }, /<b><bdi>constructor<.*don't normally.*HIDDEN/], [{ "a\u202eb": "HIDDEN" }, /a\[hidden character U\+202E\]b/], [{ "@context": "https://example.org/HIDDEN" }, /another tool.*HIDDEN/], ['{"body":1}', /can't be read.*Don't sign/], [{ note: "<img src=x>" }, /&lt;img src=x&gt;/]]) assert.match(shows(x).replace(/\n/g, " "), want);
 const t0 = JSON.stringify(doc); for (const t of [t0.replace('"body":', '"body":{"summary":"other"},"body":'), t0.replace('"summary":', '"summary":"other","summary":'), "[]", "x", '{"body":5}']) { assert(match(t).unreadable, t); refused++; }
 console.log(`offline checks passed: honest votes shown, ${refused} tricks refused`);

@@ -113,7 +113,7 @@ The token stops anyone else who finds a freshly deployed server from configuring
 4. The page shows which secrets the server has. **Save** checks everything against the chain again, writes `settings.json` and starts the tool.
 5. **One-time passwords.** The page shows one for each person, once. Give each person theirs privately. If one is lost, an administrator can make a new one. If the only administrator loses theirs, stop the tool, remove that person's line under `passwords` in `config.json` in the data folder, and start it again. The log then shows a new one.
 
-To change settings later, edit `settings.json` and restart, or delete it to run the setup again. After a new setup everyone gets a new one-time password, and earlier logins stop working. The same happens to one person if the name behind their `id` changes. Internal votes on open drafts then have to be cast again. Give a new person a new `id`. The setup page can also give a name with letters such as å or ø another `id` than before, so check `SIGNERS` if you use it. A person added this way gets a one-time password in the server log. `settings.example.json` shows the format for a credential-manager member, and `examples/` has one for a single-key and a native-script member.
+To change settings later, edit `settings.json` and restart, or delete it to run the setup again. After a new setup everyone gets a new one-time password, and earlier logins stop working. The same happens to one person if the name behind their `id` changes. Internal votes of anyone whose name or `id` changed then have to be cast again. Finish or cancel a vote that is being signed before you change people. Give a new person a new `id`. The setup page can also give a name with letters such as å or ø another `id` than before, so check `SIGNERS` if you use it. A person added this way gets a one-time password in the server log. `settings.example.json` shows the format for a credential-manager member, and `examples/` has one for a single-key and a native-script member.
 
 ## Using it
 
@@ -177,7 +177,8 @@ The tool's address and balance are shown in the vote panel. Top it up with at le
 - **If Submit reports an error or times out, just click Submit again.** Countersign first checks whether the vote already reached the chain, and records it as cast if so. It also notices a vote that arrives later. Retrying sends the same transaction. If `body.json` is rebuilt, the new transaction spends the same payment as the one that may still be on its way, so the ledger accepts only one of them. If that isn't possible, and the earlier one says something else, the tool refuses to make a new one until the earlier one has expired.
 - **Upgrading from an earlier version?**
   - Finish a vote that is being signed first. Otherwise cancel it and start it again.
-  - Internal votes on open drafts have to be given again.
+  - Start the new version once before you change anyone in `settings.json`. It has to see who the passwords belong to first.
+  - Internal votes on open drafts have to be given again if the version you had came without `check.html`.
   - If others reach the tool over the network, set `HOST=0.0.0.0` (not needed on Render). It now listens only on its own computer by default.
   - Anyone who still used the shared starting password gets a one-time password in the server log.
 - **Sign and submit within three days.** After that, `body.json` has expired and the tool makes a new one for the same signers. A native script with an earlier "before" slot shortens this.
