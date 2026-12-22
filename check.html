@@ -68,12 +68,14 @@
       <p class="sub" style="margin-top:12px;">${r.from !== null ? `Can't be sent before <b>${esc(r.from instanceof Date ? C.dateText(r.from) : `slot ${r.from}`)}</b>. ` : ""}Can be sent until <b>${esc(r.until ? C.dateText(r.until) : `slot ${r.lastSlot}`)}</b>. Fee: ${ada(r.fee)}.<br>
         Paid from ${r.inputs} output${r.inputs === 1 ? "" : "s"}. ${ada(r.returned)} goes back to <code style="word-break:break-all;">${esc(r.payer)}</code>. This must be the tool's fee wallet, not a wallet that you sign for: the page can't see how much is taken from it.<br>Transaction: <code style="word-break:break-all;">${r.txId}</code></p>`;
   }
+  const PARTS = { summary: "Summary", rationaleStatement: "Rationale statement", precedentDiscussion: "Precedent discussion", counterargumentDiscussion: "Counterargument discussion", conclusion: "Conclusion", references: "References", authors: "Authors" };
   function rationaleHtml(m) {
     if (!m.vote) return box("bad", `This file isn't behind any of these votes. If it should be, <b>don't sign</b>.<br><span class="sub">Its fingerprint: <code style="word-break:break-all;">${esc(m.hash)}</code></span>`);
+    if (m.unreadable) return box("bad", `This is the file behind the vote. ${esc(m.unreadable)} <b>Don't sign.</b>`);
     if (!m.sameAction) return box("bad", "This is the file behind the vote, but it is about another governance action. <b>Don't sign.</b>");
     const n = k => Number.isInteger(m.tally && m.tally[k]) ? m.tally[k] : "?";
     return box("ok", `This is exactly the rationale behind the vote <b>${esc(m.vote.vote)}</b>.`) + `<p class="sub">Internal vote: ${Object.keys(NAMES).map(k => `${NAMES[k]} ${n(k)}`).join(" · ")}</p>
-      <p><b>Summary</b><br>${esc(m.summary)}</p><p><b>Conclusion</b></p><div style="white-space:pre-wrap;">${esc(m.conclusion)}</div>`;
+      <p>This is everything in the file. Read all of it:</p>` + m.parts.map(p => `<div style="border-top:1px solid #e3e6ea;padding-top:8px;margin-top:8px;"><b>${esc(PARTS[p.name] || p.name)}</b>${p.known ? "" : box("bad", "Rationales don't normally have this part. Ask why it is there.")}<div style="white-space:pre-wrap;overflow-wrap:anywhere;"><bdi>${esc(p.text)}</bdi></div></div>`).join("");
   }
   let shown = null;
   $("file").onchange = async e => {
@@ -84,7 +86,10 @@
       const r = VoteView.explain(vote); $("what").innerHTML = voteHtml(r); shown = r; $("review").classList.remove("hidden");
     } catch (err) { $("fileMsg").innerHTML = box("bad", esc(err.message)); }
   };
-  $("rationale").onchange = async e => { const f = e.target.files[0]; if (f && shown) $("rationaleMsg").innerHTML = rationaleHtml(VoteView.matchRationale(shown, new Uint8Array(await f.arrayBuffer()))); };
+  $("rationale").onchange = async e => {
+    const f = e.target.files[0], r = shown; $("rationaleMsg").innerHTML = ""; if (!f || !r) return;
+    const bytes = new Uint8Array(await f.arrayBuffer()); if (r === shown && f === $("rationale").files[0]) $("rationaleMsg").innerHTML = rationaleHtml(VoteView.matchRationale(r, bytes));      // not an earlier, slower file
+  };
 })();
 </script>
 </body>

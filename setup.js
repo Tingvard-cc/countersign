@@ -184,8 +184,10 @@ async function save(body) {
   if (fs.existsSync(file)) throw new Error(`${file} already exists; delete it first to run the setup again.`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const data = process.env.DATA_DIR || path.join(__dirname, "data"); fs.mkdirSync(data, { recursive: true });
+  // Nobody keeps a login from an earlier setup: an id can belong to someone else now. This comes first, so no old login can be left behind.
+  const first = await accounts.open(data).firstPasswords(v.testPassword ? [] : v.people, true);
   writeFile(file, JSON.stringify(s, null, 2) + "\n");
-  return { file, passwords: v.testPassword ? [] : await accounts.open(data).firstPasswords(v.people) };
+  return { file, passwords: v.testPassword ? [] : first };
 }
 
 function start(port, onSaved) {

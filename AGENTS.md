@@ -119,7 +119,7 @@ Fill in `credential` for the type:
 - **credential-manager:** `{ "type": "credential-manager", "hotNftAddress": "<…>", "hotNftUnit": "<…>" }`
 
 The rules (the save checks them all):
-- `id`: lower-case letters, digits and hyphens, unique.
+- `id`: lower-case letters, digits and hyphens, unique. An id belongs to one person: never give a new person an old id.
 - At least one `"admin": true`. Admins can reset passwords and change a vote that has already been cast.
 - `keyHash`: one of `keyHashes`.
 - Enough people must have a key for a vote to reach `threshold`.

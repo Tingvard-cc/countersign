@@ -205,7 +205,10 @@ async function loadEnv() {
 }
 
 function slug(name, used) {
-  let base = name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "person";
+  const plain = name.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, ""); let h = 2166136261;
+  let base = plain.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "person";
+  // Letters outside a–z are lost here, so the whole name is mixed in. Otherwise different people could get the same id.
+  if (/[^\x00-\x7f]/.test(plain) || base === "person") { for (const c of new TextEncoder().encode(name)) h = Math.imul(h ^ c, 16777619) >>> 0; base += "-" + h.toString(16).padStart(8, "0"); }
   let id = base, n = 2; while (used.has(id)) id = `${base}-${n++}`;
   used.add(id); return id;
 }

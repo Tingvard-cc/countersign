@@ -1,11 +1,11 @@
 {
   "name": "countersign",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Reasoned. Agreed. Signed. Write, agree and cast Cardano Constitutional Committee vote rationales (CIP-136), signed by everyone who needs to.",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node checksums.js --check && node test/voteview.test.js && node test/server.test.js"
+    "test": "node checksums.js --check && node test/voteview.test.js && node test/setup.test.js && node test/server.test.js"
   },
   "engines": {
     "node": ">=18"

@@ -23,8 +23,18 @@ function open(dir) {
     change(c => {
       if (was !== undefined && (c.passwords || {})[id] !== was) throw new Refuse(409, "The password was changed in the meantime. Log in again."); c.passwords = { ...c.passwords, [id]: h }; c.temporary = { ...c.temporary, [id]: temporary || undefined }; });
   }
-  /** Gives a one-time password to everyone who has none. Returns [{ id, name, password }]. */
-  async function firstPasswords(people) {
+  /**
+   * Gives a one-time password to everyone who has none. Returns [{ id, name, password }].
+   * A password belongs to a person, not to an id: if an id now has another name, its old password and browsers no longer count.
+   * fresh: the tool is being set up again, so everybody starts over.
+   */
+  async function firstPasswords(people, fresh) {
+    if (fresh) change(c => { delete c.passwords; delete c.temporary; delete c.devices; delete c.owners; });
+    const now = load(), owners = now.owners || {}, other = people.filter(p => owners[p.id] !== undefined && owners[p.id] !== p.name);
+    if (other.length || people.some(p => owners[p.id] !== p.name)) change(c => {
+      for (const p of other) for (const k of ["passwords", "temporary", "devices"]) if (c[k]) delete c[k][p.id];
+      c.owners = { ...c.owners, ...Object.fromEntries(people.map(p => [p.id, p.name])) };
+    });
     const out = [], known = load().passwords || {};
     for (const p of people) if (!known[p.id]) { const password = oneTime(); await set(p.id, password, true); out.push({ id: p.id, name: p.name, password }); }
     return out;

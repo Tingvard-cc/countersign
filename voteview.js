@@ -4,7 +4,8 @@
   if (typeof module === "object" && module.exports) module.exports = factory(require("./offline.js")); else root.VoteView = factory(root.Offline);
 })(typeof self !== "undefined" ? self : this, function (C) {
   "use strict";
-  const { hex, unhex, dec, get, untag, blake2b, concat } = C, WORD = ["No (Unconstitutional)", "Yes (Constitutional)", "Abstain"], KIND = ["unconstitutional", "constitutional", "abstain"];
+  const { hex, unhex, dec, get, untag, blake2b, concat } = C, WORD = ["No (Unconstitutional)", "Yes (Constitutional)", "Abstain"], KIND = ["unconstitutional", "constitutional", "abstain"],
+        TALLY = ["constitutional", "unconstitutional", "abstain", "didNotVote", "againstVote"];
   const MAX_FEE = 2000000n;
   /** Returns null if the text is another kind of file. */
   function read(text) {
@@ -66,8 +67,17 @@
   /** bytes: a rationale file. Finds the vote it belongs to, by fingerprint. Returns { vote, hash, tally, conclusion, title }. */
   function matchRationale(r, bytes) {
     const hash = hex(blake2b(bytes, 32)), vote = r.votes.find(v => v.hash === hash); if (!vote) return { vote: null, hash };
-    let b = {}; try { b = JSON.parse(new TextDecoder().decode(bytes)).body || {}; } catch { /* shown as unreadable */ }
-    return { vote, hash, sameAction: b.govActionId === vote.action, tally: b.internalVote && typeof b.internalVote === "object" ? b.internalVote : null, summary: String(b.summary || ""), conclusion: String(b.conclusion || "") };
+    // Read strictly: if a field is there twice, this page would show one text while others read the other.
+    let j = null, wrong = ""; try { j = C.readFile(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); } catch (e) { wrong = /^Don't use/.test(e.message) ? "It is written in a way that other programs can read differently." : ""; }
+    const b = j && j.body && typeof j.body === "object" && !Array.isArray(j.body) ? j.body : null;
+    if (!b) return { vote, hash, unreadable: wrong || "It can't be read as a rationale." };
+    const text = v => typeof v === "string" ? v : JSON.stringify(v, null, 2), LONG = ["summary", "rationaleStatement", "precedentDiscussion", "counterargumentDiscussion", "conclusion"];
+    const plainTally = t => t && typeof t === "object" && Object.keys(t).every(k => TALLY.includes(k) && Number.isInteger(t[k]));
+    // Everything in the file is shown: the known texts first, then whatever else it holds.
+    const parts = [...LONG.filter(k => k in b), ...Object.keys(b).filter(k => !LONG.includes(k) && k !== "govActionId" && !(k === "internalVote" && plainTally(b[k])))].map(k => ({ name: k, known: LONG.includes(k) || k === "references", text: text(b[k]) }));
+    if (Array.isArray(j.authors) ? j.authors.length : j.authors) parts.push({ name: "authors", known: true, text: text(Array.isArray(j.authors) && j.authors.every(a => a && Object.keys(a).join() === "name") ? j.authors.map(a => a.name).join(", ") : j.authors) });
+    for (const k of Object.keys(j)) if (!["@context", "hashAlgorithm", "body", "authors"].includes(k)) parts.push({ name: k, known: false, text: text(j[k]) });
+    return { parts, vote, hash, sameAction: b.govActionId === vote.action, tally: b.internalVote && typeof b.internalVote === "object" ? b.internalVote : null, summary: String(b.summary || ""), conclusion: String(b.conclusion || "") };
   }
   return { read, explain, matchRationale };
 });

@@ -38,4 +38,11 @@ refuse("another group's token", group({ d: { ...hot, name: hex(rnd(30)) } })); r
 refuse("two tokens", group({ o: out(hot, true, new CMap([[unhex(hot.policy), new CMap([[unhex(hot.name), 1]])], [unhex(cold.policy), new CMap([[unhex(cold.name), 1]])]])) }));
 refuse("a mainnet script with a test wallet", group({ d: cold, pays: false })); refuse("a reference to the seat's token", group({ more: [[18, set([[rnd(32), 0]])]] }));
 assert.equal(look(group({ net: false, d: { ...hot, policy: "11".repeat(28) } })).standIn, true);     // the local test network's own contracts: shown as practice only
+// ── The rationale: everything in the file is shown, and a file that programs read differently is refused ──
+const doc = { "@context": {}, hashAlgorithm: "blake2b-256", body: { govActionId: "x", summary: "S", rationaleStatement: "STATEMENT", precedentDiscussion: "P", counterargumentDiscussion: "C", conclusion: "K", internalVote: { constitutional: 2 }, references: [{ uri: "ipfs://r" }], comment: "EXTRA" }, authors: [{ name: "Example" }], note: "OUTSIDE" };
+const match = t => { const bytes = ascii(t); return V.matchRationale({ votes: [{ hash: hex(C.blake2b(bytes, 32)), action: "x" }] }, bytes); }, m1 = match(JSON.stringify(doc, null, 2));
+for (const t of ["S", "STATEMENT", "P", "C", "K", "ipfs://r", "EXTRA", "OUTSIDE", "Example"]) assert(m1.parts.some(p => p.text.includes(t)), t);
+assert.deepEqual(m1.parts.filter(p => !p.known).map(p => p.name), ["comment", "note"]); assert.equal(m1.sameAction, true);
+assert(match(JSON.stringify({ ...doc, body: { ...doc.body, internalVote: { constitutional: 2, hidden: "HIDDEN" } } })).parts.some(p => p.text.includes("HIDDEN")));
+const t0 = JSON.stringify(doc); for (const t of [t0.replace('"body":', '"body":{"summary":"other"},"body":'), t0.replace('"summary":', '"summary":"other","summary":'), "[]", "x", '{"body":5}']) { assert(match(t).unreadable, t); refused++; }
 console.log(`offline checks passed: honest votes shown, ${refused} tricks refused`);

@@ -113,7 +113,7 @@ The token stops anyone else who finds a freshly deployed server from configuring
 4. The page shows which secrets the server has. **Save** checks everything against the chain again, writes `settings.json` and starts the tool.
 5. **One-time passwords.** The page shows one for each person, once. Give each person theirs privately. If one is lost, an administrator can make a new one. If the only administrator loses theirs, stop the tool, remove that person's line under `passwords` in `config.json` in the data folder, and start it again. The log then shows a new one.
 
-To change settings later, edit `settings.json` and restart, or delete it to run the setup again. A person added this way gets a one-time password in the server log. `settings.example.json` shows the format for a credential-manager member, and `examples/` has one for a single-key and a native-script member.
+To change settings later, edit `settings.json` and restart, or delete it to run the setup again. After a new setup everyone gets a new one-time password, and earlier logins stop working. The same happens to one person if the name behind their `id` changes. Give a new person a new `id`. A person added this way gets a one-time password in the server log. `settings.example.json` shows the format for a credential-manager member, and `examples/` has one for a single-key and a native-script member.
 
 ## Using it
 
@@ -131,7 +131,7 @@ To change settings later, edit `settings.json` and restart, or delete it to run 
 
 ### Check before you sign
 
-**With `check.html`.** Download it from the vote panel, [check your copy](#check-your-copy-of-the-offline-page), and open `body.json` with it on the offline machine. It shows every vote, the voter, the fee and the last date it works. It refuses a transaction that does anything else. Then open the rationale file there too. The page tells you whether it is exactly the file that the vote points to, and shows its internal vote and conclusion.
+**With `check.html`.** Download it from the vote panel, [check your copy](#check-your-copy-of-the-offline-page), and open `body.json` with it on the offline machine. It shows every vote, the voter, the fee and the last date it works. It refuses a transaction that does anything else. Then open the rationale file there too. The page tells you whether it is exactly the file that the vote points to, and shows everything in it. Read all of it, not only the conclusion.
 
 **With cardano-cli.** Decode `body.json` before signing it:
 
