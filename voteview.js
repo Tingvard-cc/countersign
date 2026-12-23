@@ -36,6 +36,8 @@
       const [voter, list] = voters[0]; if (voter.major !== 4 || voter.value.length !== 2 || voter.value[0].major !== 0 || voter.value[0].value > 1n) no("the voter isn't a committee member");
       const kind = Number(voter.value[0].value), voterHash = bytes32(voter.value[1], 28);
       const back = outs[outs.length - 1], mainnet = (back[0].value[0] & 15) === 1;
+      // 1 is mainnet, 0 is a test network. Anything else, or a mix, isn't a network this page knows.
+      if ([...outs, ...(get(body, 16) ? [parts(get(body, 16))] : [])].some(o => (o[0].value[0] & 15) !== (mainnet ? 1 : 0))) no("its addresses don't belong to one known network");
       let people = null, standIn = false;
       if (group) {                                                       // the group's token goes back to its script, with the list of voters
         if (!keys.includes(14) || !keys.includes(13) || !keys.includes(16) || !wallet(parts(get(body, 16)))) no("unexpected parts");
@@ -65,9 +67,10 @@
     return r;
   }
   const CONTEXT = "067161c367c84d27fc158583fdb009e026e84ece3333a602418fd514c975edf4";      // the technical block that Countersign puts in every rationale (rationale.js)
-  /** bytes: a rationale file. Finds the vote it belongs to, by fingerprint. Returns { vote, hash, sameAction, tally, parts }, or unreadable: why it can't be shown. */
+  /** bytes: a rationale file. Finds the vote it belongs to, by fingerprint. Returns { vote, hash, sameAction, others, tally, parts }, or unreadable: why it can't be shown.
+   *  A rationale is about one action. others: votes that point to this file although it isn't about their action. */
   function matchRationale(r, bytes) {
-    const hash = hex(blake2b(bytes, 32)), vote = r.votes.find(v => v.hash === hash); if (!vote) return { vote: null, hash };
+    const hash = hex(blake2b(bytes, 32)), votes = r.votes.filter(v => v.hash === hash); let vote = votes[0]; if (!vote) return { vote: null, hash };
     // Read strictly: if a field is there twice, this page would show one text while others read the other.
     // Letters in the texts may be written as escapes, which all programs read the same way. Field names may not.
     const plain = t => { try { JSON.parse(t); } catch { return t; } return t.replace(/"(?:[^"\\]|\\.)*"(?=(\s*:)?)/g, (x, name) => name ? x : JSON.stringify(JSON.parse(x))); };
@@ -84,7 +87,8 @@
     if (Array.isArray(j.authors) ? j.authors.length : j.authors) parts.push({ name: "authors", known: true, text: text(Array.isArray(j.authors) && j.authors.every(a => a && Object.keys(a).join() === "name" && typeof a.name === "string") ? j.authors.map(a => a.name).join(", ") : j.authors) });
     const usual = { "@context": x => hex(blake2b(new TextEncoder().encode(JSON.stringify(x)), 32)) === CONTEXT, hashAlgorithm: x => x === "blake2b-256", body: () => true, authors: () => true };
     for (const k of Object.keys(j)) if (!(Object.hasOwn(usual, k) && usual[k](j[k]))) parts.push({ name: partName(k), known: false, text: text(j[k]) });
-    return { parts, vote, hash, sameAction: b.govActionId === vote.action, tally: b.internalVote && typeof b.internalVote === "object" ? b.internalVote : null };
+    vote = votes.find(v => v.action === b.govActionId) || vote; const others = votes.filter(v => v.action !== b.govActionId);
+    return { parts, vote, hash, sameAction: !others.length, others, tally: b.internalVote && typeof b.internalVote === "object" ? b.internalVote : null };
   }
   return { read, explain, matchRationale };
 });

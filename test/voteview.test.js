@@ -51,8 +51,16 @@ assert.match(match(JSON.stringify({ ...doc, body: { ...doc.body, summary: "a\u20
 assert.equal(match(JSON.stringify({ ...doc, body: { ...doc.body, summary: "Åse: \"é\"" } }).replace(/[^\x00-\x7f]/g, c => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"))).parts[0].text, 'Åse: "é"');
 assert(match(JSON.stringify(doc).replace('"summary"', '"s\\u0075mmary"')).unreadable);
 for (const b of ["1f", "3f", "df00"]) assert.throws(() => C.dec(unhex(b)), /bad CBOR/);
+// One rationale, two votes: it explains only the vote on its own action, whichever comes first
+const tid = rnd(32), tid2 = rnd(32), about = t => C.bech32("gov_action", concat([t, Uint8Array.of(0)])), shared = ascii(JSON.stringify({ ...doc, body: { ...doc.body, govActionId: about(tid) } })), rh = C.blake2b(shared, 32);
+const pair = (...ts) => look(simple({ main: true, votes: new CMap([[[0, rnd(28)], new CMap(ts.map(t => [[t, 0], [1, [text(ascii("ipfs://x")), rh]]]))]]) })); assert.equal(V.matchRationale(pair(tid), shared).sameAction, true);
+for (const ts of [[tid, tid2], [tid2, tid]]) { const m = V.matchRationale(pair(...ts), shared); assert.deepEqual([m.sameAction, m.vote.action, m.others.map(v => v.action)], [false, about(tid), [about(tid2)]]); refused++; }
+// Only the two known networks
+const from = head => hex(enc([new CMap([[0, set([[rnd(32), 0]])], [1, [[concat([Uint8Array.of(head), rnd(28)]), 5000000]]], [2, 200000], [3, 9], [19, votes([0, rnd(28)])]]), new CMap([]), true, null]));
+assert.deepEqual([look(from(0x60)).mainnet, look(from(0x61)).mainnet], [false, true]); for (const n of [0x62, 0x63, 0x6f]) refuse("network " + n, from(n));
 // The page itself: it shows every part and every warning
 const pageFile = fs.readFileSync(path.join(__dirname, "..", "check.html"), "utf8"), page = vm.runInNewContext(/const esc = [^\n]*/.exec(pageFile)[0] + /const box = [^\n]*/.exec(pageFile)[0] + "const NAMES = {};" + /const PARTS = [\s\S]*?\n  }\n/.exec(pageFile)[0] + "; rationaleHtml");
+assert.match(page({ vote: { vote: "Yes", action: "A1" }, others: [{ vote: "No", action: "A2" }], sameAction: false }), /More than one vote.*No: A2.*Don't sign/s);
 const shows = x => page({ ...match(typeof x === "string" ? x : JSON.stringify({ ...doc, ...x })), sameAction: true });
 for (const [x, want] of [[{ constructor: "HIDDEN" }, /<b><bdi>constructor<.*don't normally.*HIDDEN/], [{ "a\u202eb": "HIDDEN" }, /a\[hidden character U\+202E\]b/], [{ "@context": "https://example.org/HIDDEN" }, /another tool.*HIDDEN/], ['{"body":1}', /can't be read.*Don't sign/], [{ note: "<img src=x>" }, /&lt;img src=x&gt;/]]) assert.match(shows(x).replace(/\n/g, " "), want);
 const t0 = JSON.stringify(doc); for (const t of [t0.replace('"body":', '"body":{"summary":"other"},"body":'), t0.replace('"summary":', '"summary":"other","summary":'), "[]", "x", '{"body":5}']) { assert(match(t).unreadable, t); refused++; }

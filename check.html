@@ -72,9 +72,9 @@
   function rationaleHtml(m) {
     if (!m.vote) return box("bad", `This file isn't behind any of these votes. If it should be, <b>don't sign</b>.<br><span class="sub">Its fingerprint: <code style="word-break:break-all;">${esc(m.hash)}</code></span>`);
     if (m.unreadable) return box("bad", `This is the file behind the vote. ${esc(m.unreadable)} <b>Don't sign.</b>`);
-    if (!m.sameAction) return box("bad", "This is the file behind the vote, but it is about another governance action. <b>Don't sign.</b>");
+    if (!m.sameAction) return box("bad", `${m.others && m.others.length && m.vote && !m.others.includes(m.vote) ? "<b>More than one vote points to this file, but it is about only one of the actions.</b> It isn't about this one:" : "This is the file behind the vote, but it is about another governance action than this one:"}${(m.others || []).map(v => `<div class="id">${esc(v.vote)}: ${esc(v.action)}</div>`).join("")}<b>Don't sign.</b>`);
     const n = k => Number.isInteger(m.tally && m.tally[k]) ? m.tally[k] : "?";
-    return box("ok", `This is exactly the rationale behind the vote <b>${esc(m.vote.vote)}</b>.`) + `<p class="sub">Internal vote: ${Object.keys(NAMES).map(k => `${NAMES[k]} ${n(k)}`).join(" · ")}</p>
+    return box("ok", `This is exactly the rationale behind the vote <b>${esc(m.vote.vote)}</b> on this action:<div class="id">${esc(m.vote.action)}</div>`) + `<p class="sub">Internal vote: ${Object.keys(NAMES).map(k => `${NAMES[k]} ${n(k)}`).join(" · ")}</p>
       <p>This is everything in the file. Read all of it:</p>` + m.parts.map(p => `<div style="border-top:1px solid #e3e6ea;padding-top:8px;margin-top:8px;"><b><bdi>${esc(Object.hasOwn(PARTS, p.name) ? PARTS[p.name] : p.name)}</bdi></b>${p.known ? "" : p.name === "@context" ? box("warn", "This technical block says what the fields mean. It isn't the one that Countersign writes. That is normal for a file made with another tool.") : box("bad", "Rationales don't normally have this part. Ask why it is there.")}<div style="white-space:pre-wrap;overflow-wrap:anywhere;"><bdi>${esc(p.text)}</bdi></div></div>`).join("");
   }
   let shown = null;
