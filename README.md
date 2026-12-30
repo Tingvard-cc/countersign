@@ -117,7 +117,7 @@ To change settings later, edit `settings.json` and restart, or delete it to run 
 
 ## Using it
 
-**Writing.** Pick an open governance action from the list, write the rationale and record the internal votes. A Yes or No needs more than half of **all** members, counting those who didn't vote. For an Abstain, more than half must have voted, and more for Abstain than for Yes or for No. An administrator can record a vote for someone who hasn't voted, and everyone sees that. Without a decision, nothing is uploaded. The tool checks that the vote and the conclusion agree, so a majority "No" needs a conclusion that says "unconstitutional". Save before voting: votes are for the saved text, and an edit clears them.
+**Writing.** Pick an open governance action from the list, write the rationale and record the internal votes. More than half of **all** members must vote. Abstentions then drop out of the count: more Yes than No is a Yes, more No than Yes is a No, and a tie, or no Yes or No at all, is an Abstain. An administrator can record a vote for someone who hasn't voted, and everyone sees that. Without a decision, nothing is uploaded. The tool checks that the vote and the conclusion agree, so a majority "No" needs a conclusion that says "unconstitutional". Save before voting: votes are for the saved text, and an edit clears them.
 
 **Publishing.** **Save JSON**, then **Upload All**: each pending rationale goes to IPFS and into the archive. Uploading opens a vote for every rationale whose action is still open. If the draft or a vote changed after **Save JSON**, the upload is refused until you save it again.
 

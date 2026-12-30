@@ -57,16 +57,18 @@
     for (const m of members) { const v = Object.hasOwn(votes, m.id) && votes[m.id]; n[Object.hasOwn(VOTES, v) ? VOTES[v] : "didNotVote"]++; }
     return n;
   }
-  /** The vote that a tally allows: Yes and No need more than half of all members, also those who didn't vote. Abstain needs more votes than Yes and than No.
+  /** The vote that a tally allows. More than half of all members must have voted (Yes, No, Abstain or Against). Abstentions then drop out of the count:
+   *  more Yes than No is a Yes, more No than Yes is a No, and a tie (including no Yes or No at all) is an Abstain.
    *  Returns { vote: "constitutional" | "unconstitutional" | "abstain" | null, why }. */
   function decide(iv, members) {
     const bad = why => ({ vote: null, why }), need = Math.floor(members / 2) + 1;
     if (!iv || typeof iv !== "object" || Object.keys(iv).some(k => !COUNT_KEYS.includes(k)) || COUNT_KEYS.some(k => !Number.isInteger(iv[k]) || iv[k] < 0)) return bad("The internal vote isn't five whole numbers.");
     const total = COUNT_KEYS.reduce((t, k) => t + iv[k], 0);
     if (total !== members) return bad(`Internal vote adds up to ${total}, not ${members} members.`);
-    for (const k of ["constitutional", "unconstitutional"]) if (iv[k] >= need) return { vote: k, why: null };
-    if (iv.abstain > iv.constitutional && iv.abstain > iv.unconstitutional && members - iv.didNotVote >= need) return { vote: "abstain", why: null };
-    return bad(`No majority: Yes or No needs ${need} of the ${members} members. For an Abstain, ${need} must have voted, and more for Abstain than for Yes or for No.`);
+    if (members - iv.didNotVote < need) return bad(`No majority: ${need} of the ${members} members must vote before the vote can be decided.`);
+    if (iv.constitutional > iv.unconstitutional) return { vote: "constitutional", why: null };
+    if (iv.unconstitutional > iv.constitutional) return { vote: "unconstitutional", why: null };
+    return { vote: "abstain", why: null };
   }
   /** Why the conclusion doesn't fit the vote, or null. */
   function mismatch(vote, conclusion) {

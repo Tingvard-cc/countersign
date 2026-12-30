@@ -37,8 +37,11 @@ const chainServer = http.createServer(async (q, r) => {
   const n = (y, no, a, d, g) => ({ constitutional: y, unconstitutional: no, abstain: a, didNotVote: d, againstVote: g });
   assert.equal(R.decide(n(2, 0, 0, 1, 0), 3).vote, "constitutional");
   assert.equal(R.decide(n(0, 2, 1, 0, 0), 3).vote, "unconstitutional");
-  for (const x of [n(1, 0, 0, 2, 0), n(1, 0, 1, 1, 0), n(5, 0, 0, -2, 0), n("2", 0, 0, 1, 0), n(2, 0, 0, 0, 0), n(1.5, 0, 0, 1.5, 0), { ...n(2, 0, 0, 1, 0), x: 1 }, null]) assert.equal(R.decide(x, 3).vote, null);
-  assert.equal(R.decide(n(2, 1, 0, 1, 0), 4).vote, null);
+  for (const x of [n(1, 0, 0, 2, 0), n(5, 0, 0, -2, 0), n("2", 0, 0, 1, 0), n(2, 0, 0, 0, 0), n(1.5, 0, 0, 1.5, 0), { ...n(2, 0, 0, 1, 0), x: 1 }, null]) assert.equal(R.decide(x, 3).vote, null);
+  assert.equal(R.decide(n(1, 0, 2, 0, 0), 3).vote, "constitutional", "abstentions drop out of the count");
+  assert.equal(R.decide(n(1, 0, 1, 1, 0), 3).vote, "constitutional"); assert.equal(R.decide(n(0, 1, 2, 0, 0), 3).vote, "unconstitutional");
+  assert.equal(R.decide(n(2, 1, 0, 1, 0), 4).vote, "constitutional"); assert.equal(R.decide(n(1, 1, 1, 0, 0), 3).vote, "abstain", "a tie is an Abstain");
+  assert.equal(R.decide(n(1, 0, 0, 3, 0), 4).vote, null, "more than half must vote"); assert.equal(R.decide(n(1, 0, 0, 0, 2), 3).vote, "constitutional");
   assert.equal(R.decide(n(0, 0, 1, 2, 0), 3).vote, null, "one person can't decide an Abstain"); assert.equal(R.decide(n(0, 0, 2, 1, 0), 3).vote, "abstain");
   assert.match(R.notReady({ body: { internalVote: n(2, 0, 0, 1, 0), conclusion: "It is unconstitutional." } }, 3), /does not read/);
   const draft = { govActionId: A, authorName: "Example Committee", summary: "Sum | mary", statement: "First.\n\n## My own heading\n\nMore.", discussion: "", counterarguments: "", conclusion: "The action is constitutional.", refs: [{ type: "Other", label: "a | b", url: "https://example.org/x|y" }] };
